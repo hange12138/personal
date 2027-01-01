@@ -80,6 +80,12 @@ struct LCAddOnsView: View {
     @State private var isImporting = false
     @State private var isSigning = false
     @State private var addOnPendingDeletion: LCAddOn?
+    /// The add-on whose detail stands presented full-screen.
+    /// Presented, not pushed: both link forms and the typed-
+    /// path push reconciled straight back to Settings' root
+    /// on device, so the detail bypasses the typed path
+    /// whole. The iPad typed case stays for its split path.
+    @State private var presentedAddOn: LCAddOn?
 
     var body: some View {
         List {
@@ -186,6 +192,23 @@ struct LCAddOnsView: View {
             LCAddOnPages.postEnabledStateDidChange()
         }
         .onAppear(perform: reload)
+        .fullScreenCover(item: $presentedAddOn) { addOn in
+            NavigationStack {
+                LCAddOnDetailView(identifier: addOn.identifier)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button {
+                                presentedAddOn = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .foregroundStyle(.primary)
+                            }
+                            .tint(.primary)
+                            .accessibilityLabel("lc.common.close".loc)
+                        }
+                    }
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
             // An add-on dropped into UIAddOns from Files while this
             // page stood open shows on the return, as official's
@@ -243,19 +266,12 @@ struct LCAddOnsView: View {
         return HStack(spacing: 8) {
             Group {
                 if hasDetail {
-                    // Typed-path push, not a destination-form
-                    // link: the destination form stood only as
-                    // SwiftUI graph state, and tapping the row
-                    // reconciled straight back to Settings'
-                    // root on device instead of entering the
-                    // AddOn's settings. The store's push puts
-                    // .addOnSettings on the same path every
-                    // other page stands on (freeze queue and
-                    // LCNavLog included), and SettingsPageView
-                    // builds the detail from the identifier.
+                    // Presented full-screen, not pushed: every
+                    // push form reconciled straight back to
+                    // Settings' root on device instead of
+                    // entering the AddOn's settings.
                     Button {
-                        SettingsNavigationStore.shared
-                            .push(.addOnSettings(addOn.identifier))
+                        presentedAddOn = addOn
                     } label: {
                         HStack {
                             Text(addOn.title)
@@ -370,6 +386,10 @@ struct LCAddOnsView: View {
     }
 }
 
+extension LCAddOn: Identifiable {
+    var id: String { identifier }
+}
+
 /// One add-on's detail page, behind its row: the host's rows
 /// for the whole pages it registered, each with the switch for
 /// its desktop icon alone, above the add-on's own settings
@@ -439,12 +459,6 @@ struct LCAddOnDetailView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        // The host bar stands whatever the add-on's page does
-        // inside: it carries the back button and the host
-        // stack's interactive pop back to Add-Ons, the first
-        // swipe level, which an add-on hiding the bar would
-        // take with it.
-        .toolbar(.visible, for: .navigationBar)
     }
 
     /// The host's own card over the add-on's settings page: one

@@ -12,6 +12,63 @@ static const NSTimeInterval LCZoomPresentationWatchdogDelay = 3.0;
 static const void *LCPictureWipeBlockedKey = &LCPictureWipeBlockedKey;
 static const void *LCGuestMinimizedSignalKey =
     &LCGuestMinimizedSignalKey;
+
+/// Waits for real composited frames before the entrance
+/// picture sinks: two display-link frames past the finish,
+/// then a CATransaction completion, so the live window's
+/// frame has actually been presented under the picture --
+/// runloop hops proved nothing about presentation and the
+/// sink still exposed the ground (the reopen white flash).
+/// A 0.5s deadline forces the sink where frames stall, and
+/// a gesture, dismissal or newer cover stands it down
+/// whole. The link retains this waiter and the waiter the
+/// link; invalidating breaks the pair either way out.
+@interface LCZoomPictureSinkWaiter : NSObject
+@property(nonatomic, weak) DecoratedAppSceneViewController *owner;
+@property(nonatomic, weak) LCZoomSnapshotViewController *cover;
+@property(nonatomic, strong) CADisplayLink *link;
+@property(nonatomic) NSInteger framesSeen;
+@property(nonatomic) CFTimeInterval startedAt;
+- (void)begin;
+@end
+
+@implementation LCZoomPictureSinkWaiter
+- (void)begin {
+    self.link = [CADisplayLink displayLinkWithTarget:self
+                                            selector:@selector(frame:)];
+    [self.link addToRunLoop:NSRunLoop.mainRunLoop
+                    forMode:NSRunLoopCommonModes];
+}
+- (void)frame:(CADisplayLink *)link {
+    DecoratedAppSceneViewController *owner = self.owner;
+    LCZoomSnapshotViewController *cover = self.cover;
+    if (!owner || !cover || owner.zoomSnapshotVC != cover
+            || owner.zoomInteractionInFlight) {
+        [link invalidate];
+        self.link = nil;
+        return;
+    }
+    if (self.startedAt == 0) self.startedAt = link.timestamp;
+    self.framesSeen++;
+    BOOL deadline = link.timestamp - self.startedAt >= 0.5;
+    if (self.framesSeen < 2 && !deadline) return;
+    [link invalidate];
+    self.link = nil;
+    if (deadline && self.framesSeen < 2) {
+        [owner lc_sinkCoverPictureAtZoomFinish:cover];
+        return;
+    }
+    [CATransaction begin];
+    [CATransaction setCompletionBlock:^{
+        if (owner.zoomSnapshotVC == cover
+                && !owner.zoomInteractionInFlight) {
+            [owner lc_sinkCoverPictureAtZoomFinish:cover];
+        }
+    }];
+    [CATransaction commit];
+}
+@end
+
 @implementation DecoratedAppSceneViewController (Zoom)
 
 #pragma mark - System zoom open / close (full screen)
@@ -1343,11 +1400,8 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     return snapshot;
 }
 
-/// The entrance picture sinks at the zoom finish, directly:
-/// no ack waited on, no frame probed, nothing sampled. The
-/// live window stands under it by then; where the guest's
-/// first frame has not landed yet its own ground shows
-/// until it does, exactly as a plain open shows it.
+/// The entrance picture sinks once real frames stand under
+/// it (LCZoomPictureSinkWaiter), or at its deadline.
 - (void)lc_sinkCoverPictureAtZoomFinish:(LCZoomSnapshotViewController *)cover {
     if (!cover || self.zoomSnapshotVC != cover
             || self.zoomInteractionInFlight || self.view.hidden
@@ -2081,19 +2135,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
                       ? @"yes" : @"no");
         [strongSelf lc_adoptIntoZoomPresentation];
         strongSelf.view.hidden = NO;
-        // Adoption downgrade, non-liveSwap entrances with a
-        // picture standing: the live window stays alpha 0
-        // under the picture until the zoom finish, so the
-        // entrance scales one full-screen layer (the still)
-        // instead of still + live remote layer + capsule
-        // glass together -- the second-open stutter. The
-        // guest still renders into its layer; only the
-        // compositing waits. No picture standing, the live
-        // window is the screen and stands whole at once, as
-        // a live swap does. The finish restores alpha 1
-        // under the picture and sinks it two frames on.
-        strongSelf.view.alpha =
-            (!weakVC.entranceWasLiveSwap && !weakVC.isSnapshotHidden) ? 0 : 1;
+        strongSelf.view.alpha = 1;
         [weakVC keepLiveWindowUnderSnapshot:strongSelf.view];
     };
     // No still-did-hide report to answer: the finish sinks
@@ -2250,9 +2292,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     self.zoomPresenting = NO;
     if (self.zoomSnapshotVC != vc || !vc) {
         // The presentation is gone under its own finish (dismissed
-        // between the report and here): siblings back, the
-        // entrance's alpha 0 restored with them (no cover
-        // stands to restore it under a picture), and the
+        // between the report and here): siblings back, and the
         // settled report read off the glass as it stands.
         [self lc_restoreSiblingsAfterZoom];
         self.view.alpha = 1;
@@ -2279,27 +2319,17 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     [self lc_restoreLiveParts];
     self.view.hidden = NO;
     self.view.alpha = 1;
-    // The entrance picture sinks once the live window's
-    // first composited frame stands under it. There is no
-    // guest frame-ack to wait on (the picture probe reads
-    // alpha only, and a black copy passes it), so the sink
-    // waits two runloops past the alpha restore -- the
-    // guest rendered through the whole entrance under
-    // alpha 0, and two frames composite that frame under
-    // the picture before it goes. Sinking in this same
-    // breath showed the opaque ground for a frame: the
-    // white flash on reopen. A gesture, dismissal or newer
-    // cover in between stands the sink down whole.
-    __weak typeof(self) weakFinishSelf = self;
-    __weak LCZoomSnapshotViewController *weakFinishVC = vc;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        dispatch_async(dispatch_get_main_queue(), ^{
-            typeof(self) strongSelf = weakFinishSelf;
-            if (!strongSelf || strongSelf.zoomSnapshotVC != weakFinishVC
-                    || strongSelf.zoomInteractionInFlight) return;
-            [strongSelf lc_sinkCoverPictureAtZoomFinish:weakFinishVC];
-        });
-    });
+    // The entrance picture sinks only once real frames
+    // have been presented under it (see
+    // LCZoomPictureSinkWaiter): two display-link frames and
+    // a transaction completion, deadline-forced at 0.5s,
+    // standing down whole for a gesture, dismissal or
+    // newer cover.
+    LCZoomPictureSinkWaiter *sinkWaiter =
+        [[LCZoomPictureSinkWaiter alloc] init];
+    sinkWaiter.owner = self;
+    sinkWaiter.cover = vc;
+    [sinkWaiter begin];
     // Standing full screen and live again: a guest still wanting
     // landscape (a player left open across a trip home) gets its
     // host turn re-issued -- the cleanup on the way home undid
