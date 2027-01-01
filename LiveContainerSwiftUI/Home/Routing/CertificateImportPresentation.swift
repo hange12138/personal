@@ -1,0 +1,96 @@
+//
+//  CertificateImportPresentation.swift
+//  LiveContainerSwiftUI
+//
+
+import SwiftUI
+
+/// Shows the questions a certificate sent to the app asks, over the main
+/// window's root: the password of a .p12 file opened with the app, whether
+/// the app should sign apps with the certificate, and that it's ready once
+/// stored and checked. HomeRouter decides which one shows.
+struct CertificateImportPresentation: ViewModifier {
+    let router: HomeRouter
+
+    /// The password typed for a .p12 file.
+    @State private var password = ""
+
+    func body(content: Content) -> some View {
+        @Bindable var router = router
+
+        content
+            .alert(
+                "nc.settings.certificate.passwordTitle".loc,
+                isPresented: Binding<Bool>.isPresented(for: $router.lockedCertificate),
+                presenting: router.lockedCertificate
+            ) { locked in
+                SecureField("nc.settings.certificate.password".loc, text: $password)
+                Button("lc.common.continue".loc) {
+                    unlock(locked)
+                }
+                Button("lc.common.cancel".loc, role: .cancel, action: forgetPassword)
+            } message: { locked in
+                Text(locked.isRetry ? "nc.certificateImport.wrongPassword".loc : "nc.settings.certificate.passwordMessage".loc)
+            }
+            .alert(
+                "nc.certificateImport.title".loc,
+                isPresented: Binding<Bool>.isPresented(for: $router.certificateOffer),
+                presenting: router.certificateOffer
+            ) { offer in
+                Button("nc.certificateImport.use".loc) {
+                    use(offer)
+                }
+                Button("lc.common.cancel".loc, role: .cancel) {
+                    decline(offer)
+                }
+            } message: { offer in
+                Text(message(for: offer))
+            }
+            .alert(
+                "nc.certificateImport.readyTitle".loc,
+                isPresented: Binding<Bool>.isPresented(for: $router.storedCertificateTeam),
+                presenting: router.storedCertificateTeam
+            ) { _ in
+                Button("lc.common.ok".loc) { }
+            } message: { teamID in
+                Text("nc.certificateImport.readyMessage %@".localizeWithFormat(teamID))
+            }
+    }
+
+    /// What the question says: the certificate's team, and that it takes the
+    /// place of the certificate Ncontainer has, when it has one.
+    private func message(for offer: CertificateOffer) -> String {
+        let key = offer.replacesCurrent ? "nc.certificateImport.replaceMessage %@" : "nc.certificateImport.message %@"
+        return key.localizeWithFormat(offer.teamID)
+    }
+
+    private func unlock(_ locked: LockedCertificate) {
+        let password = password
+        forgetPassword()
+        Task {
+            await router.unlock(locked, password: password)
+        }
+    }
+
+    private func use(_ offer: CertificateOffer) {
+        Task {
+            await router.use(offer)
+        }
+    }
+
+    private func decline(_ offer: CertificateOffer) {
+        router.decline(offer)
+    }
+
+    private func forgetPassword() {
+        password = ""
+    }
+}
+
+extension View {
+    /// Shows the questions a certificate sent to the app asks. Apply it
+    /// once, on the main window's root.
+    func certificateImportPresentation(_ router: HomeRouter) -> some View {
+        modifier(CertificateImportPresentation(router: router))
+    }
+}

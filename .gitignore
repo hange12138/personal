@@ -1,0 +1,10 @@
+.theos/
+packages/
+.DS_Store
+*.xcscmblueprint
+*.xccheckout
+*.xcarchive
+xcuserdata
+
+# Linux build (Scripts/nc)
+/build/
