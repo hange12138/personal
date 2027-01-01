@@ -29,11 +29,10 @@
 //  delete, under the master switch LCBootstrap reads at launch.
 //  An add-on with something to show -- its own settings page, a
 //  whole page it registered (`registerAddOnPageWithID`), or
-//  both -- opens its detail page from its name: the host's own
-//  rows for its pages and their desktop icons above, its
-//  settings page filling the rest, or the settings page alone
-//  full-screen where it registered no page, as official
-//  presents it. Importing takes a dylib, a framework or a zip
+//  both -- opens its detail page from its name: its settings
+//  page alone full-screen, as official presents it, or, where
+//  it registered a whole page but no settings page, the
+//  host's own rows for its pages. Importing takes a dylib, a framework or a zip
 //  holding them: every candidate is validated where it
 //  stands, then it moves into UIAddOns over any add-on of
 //  the same name (the old one kept aside until the new one
@@ -547,19 +546,118 @@ enum LCAddOnDetailPresenter {
         }
     }
 
-    private final class Session: NSObject, UINavigationControllerDelegate {
+    /// The add-on's inner navigation controllers, handed over
+    /// by LCAddOnSettingsPage as it builds them, so the host
+    /// stack's pop and theirs can take turns by level.
+    static func attachInner(_ inners: [UINavigationController]) {
+        session?.attachInner(inners)
+    }
+
+    private final class Session: NSObject, UINavigationControllerDelegate,
+                                 UIGestureRecognizerDelegate {
         weak var navigation: UINavigationController?
         weak var replica: UIViewController?
         private var pushedDetail = false
+        /// The host pop's original delegate, chained: the guard
+        /// answers first, everything else forwards.
+        private weak var hostPopDelegate: UIGestureRecognizerDelegate?
+        private var inners: [WeakInner] = []
+
+        private final class WeakInner {
+            weak var navigation: UINavigationController?
+            weak var delegate: UINavigationControllerDelegate?
+            init(_ navigation: UINavigationController) {
+                self.navigation = navigation
+                self.delegate = navigation.delegate
+            }
+        }
 
         init(navigation: UINavigationController, replica: UIViewController) {
             self.navigation = navigation
             self.replica = replica
+            super.init()
+            if let pop = navigation.interactivePopGestureRecognizer {
+                hostPopDelegate = pop.delegate
+                pop.delegate = self
+                pop.isEnabled = true
+            }
+        }
+
+        /// Whether every inner stack stands at its root, so the
+        /// swipe belongs to the host stack (back to Add-Ons).
+        private var innerAtRoot: Bool {
+            inners.allSatisfy { ($0.navigation?.viewControllers.count ?? 1) <= 1 }
+        }
+
+        func attachInner(_ controllers: [UINavigationController]) {
+            for controller in controllers
+            where !inners.contains(where: { $0.navigation === controller }) {
+                inners.append(WeakInner(controller))
+                controller.delegate = self
+            }
+            inners.removeAll { $0.navigation == nil }
+            syncPopEnabled()
+        }
+
+        /// One pop recognizer owns the left edge at a time: the
+        /// inner stack's below its root, the host stack's at it.
+        private func syncPopEnabled() {
+            let atRoot = innerAtRoot
+            navigation?.interactivePopGestureRecognizer?.isEnabled = atRoot
+            for inner in inners {
+                guard let controller = inner.navigation else { continue }
+                controller.interactivePopGestureRecognizer?.isEnabled =
+                    controller.viewControllers.count > 1
+            }
+        }
+
+        // MARK: Host pop guard
+
+        func gestureRecognizerShouldBegin(
+            _ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard innerAtRoot else { return false }
+            return hostPopDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldReceive touch: UITouch) -> Bool {
+            hostPopDelegate?.gestureRecognizer?(gestureRecognizer, shouldReceive: touch) ?? true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            hostPopDelegate?.gestureRecognizer?(
+                gestureRecognizer, shouldRecognizeSimultaneouslyWith: other) ?? false
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            hostPopDelegate?.gestureRecognizer?(
+                gestureRecognizer, shouldRequireFailureOf: other) ?? false
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            hostPopDelegate?.gestureRecognizer?(
+                gestureRecognizer, shouldBeRequiredToFailBy: other) ?? false
         }
 
         func navigationController(
             _ navigationController: UINavigationController,
             willShow viewController: UIViewController, animated: Bool) {
+            if let inner = inners.first(where: { $0.navigation === navigationController }) {
+                // The inner stack moved a level: hand the left
+                // edge to whichever pop now owns it, and let the
+                // add-on's own delegate hear of it as before.
+                syncPopEnabled()
+                inner.delegate?.navigationController?(
+                    navigationController, willShow: viewController, animated: animated)
+                return
+            }
             if viewController === replica {
                 // Whatever the add-on did to the bar while its
                 // page stood, the replica shows it as the real
@@ -571,6 +669,12 @@ enum LCAddOnDetailPresenter {
         func navigationController(
             _ navigationController: UINavigationController,
             didShow viewController: UIViewController, animated: Bool) {
+            if let inner = inners.first(where: { $0.navigation === navigationController }) {
+                syncPopEnabled()
+                inner.delegate?.navigationController?(
+                    navigationController, didShow: viewController, animated: animated)
+                return
+            }
             if viewController !== replica {
                 pushedDetail = true
                 return
@@ -586,14 +690,14 @@ enum LCAddOnDetailPresenter {
     }
 }
 
-/// One add-on's detail page, behind its row: the host's rows
-/// for the whole pages it registered, each with the switch for
-/// its desktop icon alone, above the add-on's own settings
-/// page filling what is left. Where it registered no page the
-/// settings page stands full-screen alone, as official
-/// presents it; where it has neither -- a restored path to an
-/// add-on since deleted -- the list itself stands, as it did
-/// before.
+/// One add-on's detail page, behind its row: where it
+/// registered a settings page, that page stands full-screen
+/// alone, as official presents it -- nothing of the host's
+/// above it pushing it down. Where it registered a whole
+/// page but no settings page, the host's rows for its pages
+/// stand instead; where it has neither -- a restored path to
+/// an add-on since deleted -- the list itself stands, as it
+/// did before.
 struct LCAddOnDetailView: View {
     let identifier: String
 
@@ -606,9 +710,6 @@ struct LCAddOnDetailView: View {
     /// The switches that change the answer stand on the page
     /// behind this one, so it cannot move while this shows.
     private let ownerEnabled: Bool
-    /// Which of its pages' icons the user hid here, read as the
-    /// page opens and kept in step by the switches below.
-    @State private var hiddenPageIDs: Set<String>
 
     init(identifier: String) {
         self.identifier = identifier
@@ -617,8 +718,6 @@ struct LCAddOnDetailView: View {
         self.pages = pages
         self.builder = LCUITweakHelper.settingsPage(forAddOn: identifier)
         self.ownerEnabled = pages.first.map(LCAddOnPages.isOwnerEnabled) ?? false
-        _hiddenPageIDs = State(initialValue: Set(
-            pages.map(\.pageID).filter { !LCAddOnPages.isIconShown(id: $0) }))
     }
 
     /// The add-on's name, as its row has it: the identifier
@@ -632,25 +731,18 @@ struct LCAddOnDetailView: View {
 
     var body: some View {
         Group {
-            if pages.isEmpty {
-                if let builder {
-                    LCAddOnSettingsPage(builder: builder)
-                        .ignoresSafeArea(.container)
-                } else {
-                    LCAddOnsView()
-                        .settingsPageMargins()
-                }
-            } else {
+            if let builder {
+                LCAddOnSettingsPage(builder: builder)
+                    .ignoresSafeArea(.container)
+            } else if !pages.isEmpty {
                 VStack(spacing: 0) {
                     hostSection
-                    if let builder {
-                        LCAddOnSettingsPage(builder: builder)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        Spacer(minLength: 0)
-                    }
+                    Spacer(minLength: 0)
                 }
                 .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            } else {
+                LCAddOnsView()
+                    .settingsPageMargins()
             }
         }
         .navigationTitle(title)
@@ -673,18 +765,14 @@ struct LCAddOnDetailView: View {
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.top, 16)
-        .padding(.bottom, builder == nil ? 16 : 12)
+        .padding(.bottom, 16)
     }
 
     /// One registered whole page: its icon and title as the
-    /// desktop has them, and the switch for its desktop icon
-    /// alone. Flipping it answers in the same breath through
-    /// the same post the add-on's own switch takes, so the
-    /// desktop behind Settings takes the icon back (its place
-    /// remembered) or returns it to that place at once; the
-    /// page itself stays registered either way, and a page
-    /// whose add-on is off keeps its answer here for the
-    /// add-on's return.
+    /// desktop has them. No switch stands here: hiding the
+    /// icon alone would leave the page with no door, which is
+    /// what the add-on's own switch on the page behind this
+    /// one already says whole.
     private func pageIconRow(_ page: LCUIAddOnPage) -> some View {
         HStack(spacing: 12) {
             Group {
@@ -693,22 +781,6 @@ struct LCAddOnDetailView: View {
             }
             .opacity(ownerEnabled ? 1 : 0.4)
             Spacer()
-            Text("nc.addOns.showIcon".loc)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Toggle("", isOn: Binding(
-                get: { !hiddenPageIDs.contains(page.pageID) },
-                set: { shown in
-                    if shown {
-                        hiddenPageIDs.remove(page.pageID)
-                    } else {
-                        hiddenPageIDs.insert(page.pageID)
-                    }
-                    LCAddOnPages.setIconShown(shown, id: page.pageID)
-                }
-            ))
-            .labelsHidden()
-            .accessibilityLabel("nc.addOns.showIcon".loc + " " + page.title)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -718,18 +790,19 @@ struct LCAddOnDetailView: View {
 /// An add-on's own settings page, built by the add-on when opened,
 /// as official's management page presents it.
 ///
-/// Where the add-on returns its own navigation controller, the
-/// host enables the system interactive pop on it, so the add-on's
-/// inner pages swipe back one level at a time with the system's
-/// own gesture -- the layered swipe official's host cannot offer,
-/// because there the builder's controller stands alone and the
-/// host stack's gesture would leave the add-on whole. The guard
-/// below refuses the gesture on the add-on's root page, where the
-/// host stack's own pop takes the swipe back to Add-Ons instead.
-/// An add-on that set its own gesture delegate keeps it: the host
-/// only enables the gesture and records that it did, never
-/// replacing the add-on's delegate. A plain controller stands
-/// exactly as official presents it.
+/// Wherever the add-on's controller holds a navigation
+/// controller -- itself, or nested in its subtree, as a
+/// SwiftUI hosting controller wrapping its own stack does --
+/// the host takes over that stack's interactive pop: below
+/// the add-on's root the swipe pops one inner level with the
+/// system's own gesture, the layered swipe official's host
+/// cannot offer; at the root the inner pop stands down
+/// (refused and disabled) so the host stack's pop owns the
+/// swipe back to Add-Ons. The takeover is unconditional but
+/// chained: the add-on's own gesture delegate still hears
+/// every question after the host's level guard. The presenter
+/// is handed the inner stacks so its host pop guard and the
+/// recognizers' enabled state follow the inner level.
 struct LCAddOnSettingsPage: UIViewControllerRepresentable {
     let builder: LCUISettingsPageBuilder
 
@@ -739,31 +812,106 @@ struct LCAddOnSettingsPage: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIViewController {
         let controller = builder()
-        guard let navigation = controller as? UINavigationController,
-              let pop = navigation.interactivePopGestureRecognizer else {
-            return controller
-        }
-        pop.isEnabled = true
-        if pop.delegate == nil {
-            context.coordinator.navigation = navigation
-            pop.delegate = context.coordinator
-        } else {
-            LCNavLog("addOnSettings pop gesture enabled, add-on delegate kept")
-        }
+        let inners = Self.navigationControllers(in: controller)
+        LCNavLog("addOnSettings builder controller=%@ innerNavs=%d",
+                 String(describing: type(of: controller)), inners.count)
+        context.coordinator.takeOver(inners)
+        LCAddOnDetailPresenter.attachInner(inners)
         return controller
     }
 
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        // An inner stack can arrive after the first build (a
+        // hosting controller standing its stack up in update);
+        // taking over is idempotent, so re-scan whole.
+        let inners = Self.navigationControllers(in: uiViewController)
+        context.coordinator.takeOver(inners)
+        LCAddOnDetailPresenter.attachInner(inners)
+    }
+
+    /// Every navigation controller in the subtree, the
+    /// controller itself included, parents before children.
+    private static func navigationControllers(
+        in controller: UIViewController) -> [UINavigationController] {
+        var found: [UINavigationController] = []
+        if let navigation = controller as? UINavigationController {
+            found.append(navigation)
+        }
+        for child in controller.children {
+            found.append(contentsOf: navigationControllers(in: child))
+        }
+        return found
+    }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        weak var navigation: UINavigationController?
+        private var taken: [Taken] = []
+
+        private final class Taken {
+            weak var navigation: UINavigationController?
+            weak var delegate: UIGestureRecognizerDelegate?
+            init(_ navigation: UINavigationController) {
+                self.navigation = navigation
+                self.delegate = navigation.interactivePopGestureRecognizer?.delegate
+            }
+        }
+
+        func takeOver(_ inners: [UINavigationController]) {
+            for navigation in inners {
+                guard let pop = navigation.interactivePopGestureRecognizer else { continue }
+                if pop.delegate !== self {
+                    taken.append(Taken(navigation))
+                    pop.delegate = self
+                }
+                pop.isEnabled = navigation.viewControllers.count > 1
+            }
+            taken.removeAll { $0.navigation == nil }
+        }
+
+        private func taken(for gestureRecognizer: UIGestureRecognizer) -> Taken? {
+            taken.first {
+                $0.navigation?.interactivePopGestureRecognizer === gestureRecognizer
+            }
+        }
 
         /// Root page: refuse, so the host stack's pop owns the
         /// swipe back to Add-Ons. Any deeper page: the add-on's
-        /// own pop, one level, system-driven.
+        /// own pop, one level, system-driven -- and the
+        /// add-on's delegate still answers for itself.
         func gestureRecognizerShouldBegin(
             _ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            (navigation?.viewControllers.count ?? 0) > 1
+            guard let taken = taken(for: gestureRecognizer),
+                  (taken.navigation?.viewControllers.count ?? 0) > 1 else {
+                return false
+            }
+            return taken.delegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldReceive touch: UITouch) -> Bool {
+            taken(for: gestureRecognizer)?.delegate?.gestureRecognizer?(
+                gestureRecognizer, shouldReceive: touch) ?? true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            taken(for: gestureRecognizer)?.delegate?.gestureRecognizer?(
+                gestureRecognizer, shouldRecognizeSimultaneouslyWith: other) ?? false
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            taken(for: gestureRecognizer)?.delegate?.gestureRecognizer?(
+                gestureRecognizer, shouldRequireFailureOf: other) ?? false
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            taken(for: gestureRecognizer)?.delegate?.gestureRecognizer?(
+                gestureRecognizer, shouldBeRequiredToFailBy: other) ?? false
         }
     }
 }

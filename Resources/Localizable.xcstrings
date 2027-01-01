@@ -30270,24 +30270,6 @@
         }
       }
     },
-    "nc.addOns.showIcon": {
-      "comment": "Settings > Add-Ons: switch beside a registered add-on page, for its Home Screen icon alone.",
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show Icon"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示图标"
-          }
-        }
-      }
-    },
     "nc.settings.advanced": {
       "comment": "Settings: row and page title for the power-user settings (tweaks, JIT, multitasking, diagnosis).",
       "extractionState": "manual",

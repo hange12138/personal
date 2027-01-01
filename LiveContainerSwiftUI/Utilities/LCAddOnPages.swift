@@ -20,8 +20,8 @@ import UIKit
 /// construction.
 enum LCAddOnPages {
     /// Posted by Settings > Add-Ons when an AddOn is switched,
-    /// deleted or imported, or a page's icon is shown or hidden
-    /// there, so the desktop behind it brings its icons in line
+    /// deleted or imported, so the desktop behind it brings
+    /// its icons in line
     /// at once rather than at the next launch. The master
     /// switch is followed where it stands too (HomeSpringboard);
     /// this covers the rest. It is the same post AddOns
@@ -36,50 +36,10 @@ enum LCAddOnPages {
         NotificationCenter.default.post(name: didChangeNotification, object: nil)
     }
 
-    /// The defaults key of the pages whose icons the user hid
-    /// in Settings > Add-Ons, by page id. Hiding is the user's
-    /// own answer, kept apart from the AddOn's switch: the page
-    /// stays registered and its AddOn stays on, only the icon
-    /// (and with it the card and the kept screen, through the
-    /// same reconcile a switch-off takes) leaves, and showing
-    /// it again returns it to the place it left.
-    private static let hiddenPageIDsKey = "NCAddOnPageHiddenIDs"
-
-    private static var hiddenPageIDs: Set<String> {
-        get {
-            Set(UserDefaults.standard.stringArray(forKey: hiddenPageIDsKey) ?? [])
-        }
-        set {
-            UserDefaults.standard.set(Array(newValue).sorted(), forKey: hiddenPageIDsKey)
-        }
-    }
-
-    /// Whether the user wants this page's icon on the Home
-    /// Screen, as Settings > Add-Ons says. Shown unless hidden
-    /// there; the AddOn's and the master switch answer over it
-    /// in `enabledPageIDs()`.
-    static func isIconShown(id: String) -> Bool {
-        !hiddenPageIDs.contains(id)
-    }
-
-    /// Shows or hides a page's icon, and says so in the same
-    /// breath, so the desktop behind Settings reconciles at
-    /// once: hidden, the icon is taken back through the layout
-    /// (its place remembered); shown, it returns to that place.
-    static func setIconShown(_ shown: Bool, id: String) {
-        var hidden = hiddenPageIDs
-        let changed = shown ? hidden.remove(id) != nil : hidden.insert(id).inserted
-        // Already as asked: no defaults write, and no post for
-        // the desktop to reconcile against an unchanged answer.
-        guard changed else { return }
-        hiddenPageIDs = hidden
-        postEnabledStateDidChange()
-    }
-
     /// Whether a page's owning AddOn is on now, for Settings to
     /// say beside the page: the master switch, and the owner's
     /// file present and enabled, as `enabledPageIDs()` reads
-    /// them, without the icon's own shown-or-hidden answer.
+    /// them.
     static func isOwnerEnabled(_ page: LCUIAddOnPage) -> Bool {
         guard NCSourceStore.isMasterEnabled else {
             return false
@@ -98,9 +58,8 @@ enum LCAddOnPages {
     }
 
     /// The ids of the pages whose icons stand now, in
-    /// registration order: the master switch on, the owning
-    /// AddOn's file present and enabled, and the icon not
-    /// hidden by the user in Settings. A page a
+    /// registration order: the master switch on and the owning
+    /// AddOn's file present and enabled. A page a
     /// built-in image registered has no file to switch and
     /// follows the master switch alone. Read from the folder
     /// each time it is asked -- the asks are a switch flipped,
@@ -112,12 +71,10 @@ enum LCAddOnPages {
         let enabledOwners = Set(((try? LCAddOn.externalAddOns()) ?? [])
             .filter(\.isEnabled)
             .map(\.identifier))
-        let hidden = hiddenPageIDs
         return LCUITweakHelper.addOnPages()
             .filter { page in
-                !hidden.contains(page.pageID)
-                    && (page.ownerIdentifier.hasPrefix("builtin.")
-                        || enabledOwners.contains(page.ownerIdentifier))
+                page.ownerIdentifier.hasPrefix("builtin.")
+                    || enabledOwners.contains(page.ownerIdentifier)
             }
             .map(\.pageID)
     }
@@ -128,8 +85,8 @@ enum LCAddOnPages {
     /// registered the tab (the mapping yields to it, and
     /// selecting the tab opens what stands in its place).
     /// Standing is `enabledPageIDs()`' answer whole -- master
-    /// switch, owner switch and the icon's shown answer -- as
-    /// official `selectTab:` refuses a hidden tab.
+    /// switch and owner switch -- as official `selectTab:`
+    /// refuses a hidden tab.
     static func standingPageID(forTabTag tag: String) -> String? {
         let standing = Set(enabledPageIDs())
         let mappedID = "tab." + tag

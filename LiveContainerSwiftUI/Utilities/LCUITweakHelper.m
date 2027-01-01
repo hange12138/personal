@@ -212,8 +212,8 @@ static LCUIHostSurface hostSurface;
 
 /// Why each registered page does or does not stand on the Home
 /// Screen, in the terms LCAddOnPages.enabledPageIDs() filters
-/// by -- the master switch, the icon hidden in Settings, the
-/// owning AddOn's file present and enabled -- read from the
+/// by -- the master switch and the owning AddOn's file
+/// present and enabled -- read from the
 /// same places it reads them. enabledPageIDs() reaches the
 /// registry through +addOnPages below, so the reasons are
 /// logged here, once per change of answer: the desktop asks
@@ -224,8 +224,6 @@ static LCUIHostSurface hostSurface;
     }
     NSNumber *master = [NSUserDefaults.standardUserDefaults objectForKey:@"LCAddOnsEnabled"];
     BOOL masterOn = !master || master.boolValue;
-    NSSet<NSString *> *hidden = [NSSet setWithArray:
-        [NSUserDefaults.standardUserDefaults stringArrayForKey:@"NCAddOnPageHiddenIDs"] ?: @[]];
     NSString *folder = [NSSearchPathForDirectoriesInDomains(
         NSDocumentDirectory, NSUserDomainMask, YES).firstObject
         stringByAppendingPathComponent:@"Tweaks/UIAddOns"];
@@ -235,8 +233,6 @@ static LCUIHostSurface hostSurface;
         NSString *verdict;
         if (!masterOn) {
             verdict = @"excluded (master switch off)";
-        } else if ([hidden containsObject:page.pageID]) {
-            verdict = @"excluded (icon hidden in Settings)";
         } else if ([page.ownerIdentifier hasPrefix:@"builtin."]) {
             verdict = @"included (built-in owner)";
         } else {
