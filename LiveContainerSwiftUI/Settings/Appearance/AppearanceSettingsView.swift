@@ -37,7 +37,7 @@ struct AppearanceSettingsView: View {
     /// The wallpaper growing slightly as a screen zooms out of its
     /// icon and settling back on the way home. On until turned
     /// off; off, the wallpaper does not move at all.
-    @AppStorage(HomeWallpaperLayer.wallpaperZoomKey) private var wallpaperZoom = true
+    @AppStorage(HomeWallpaperLayer.wallpaperZoomKey) private var wallpaperZoom = false
 
     /// How the desktop blurs behind search as it is pulled
     /// down on iPhone: the whole pages blurred, as they always
