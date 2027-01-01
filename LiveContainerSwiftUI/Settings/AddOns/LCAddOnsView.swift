@@ -48,6 +48,19 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LCAddOnsView: View {
+    /// The stand-in copy that stands behind an add-on detail
+    /// in the presented stack (see LCAddOnDetailPresenter):
+    /// same content, no interaction, scrolled where the real
+    /// page stood, so the system's push and pop run against
+    /// a page indistinguishable from the real one.
+    var isReplica = false
+    var replicaScrollOffset: CGPoint = .zero
+
+    init(isReplica: Bool = false, replicaScrollOffset: CGPoint = .zero) {
+        self.isReplica = isReplica
+        self.replicaScrollOffset = replicaScrollOffset
+    }
+
     @Environment(\.scenePhase) private var scenePhase
 
     /// The master switch, the same key and default LCBootstrap and
@@ -80,12 +93,10 @@ struct LCAddOnsView: View {
     @State private var isImporting = false
     @State private var isSigning = false
     @State private var addOnPendingDeletion: LCAddOn?
-    /// The add-on whose detail stands presented full-screen.
-    /// Presented, not pushed: both link forms and the typed-
-    /// path push reconciled straight back to Settings' root
-    /// on device, so the detail bypasses the typed path
-    /// whole. The iPad typed case stays for its split path.
-    @State private var presentedAddOn: LCAddOn?
+    /// Finds this page's own scroll view and presenting
+    /// controller, so a row tap can hand the presenter the
+    /// real scroll position to stand the replica at.
+    @State private var anchor = LCAddOnsAnchor()
 
     var body: some View {
         List {
@@ -148,6 +159,11 @@ struct LCAddOnsView: View {
         }
         .navigationTitle("nc.addOns.title".loc)
         .navigationBarTitleDisplayMode(.inline)
+        .background {
+            LCAddOnsAnchorView(anchor: anchor,
+                               replicaScrollOffset: isReplica ? replicaScrollOffset : nil)
+                .frame(width: 0, height: 0)
+        }
         .toolbar {
             // The module page's own sign button, same function:
             // force-sign everything in UIAddOns, only where a
@@ -192,23 +208,6 @@ struct LCAddOnsView: View {
             LCAddOnPages.postEnabledStateDidChange()
         }
         .onAppear(perform: reload)
-        .fullScreenCover(item: $presentedAddOn) { addOn in
-            NavigationStack {
-                LCAddOnDetailView(identifier: addOn.identifier)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button {
-                                presentedAddOn = nil
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .foregroundStyle(.primary)
-                            }
-                            .tint(.primary)
-                            .accessibilityLabel("lc.common.close".loc)
-                        }
-                    }
-            }
-        }
         .onChange(of: scenePhase) { _, phase in
             // An add-on dropped into UIAddOns from Files while this
             // page stood open shows on the return, as official's
@@ -266,12 +265,21 @@ struct LCAddOnsView: View {
         return HStack(spacing: 8) {
             Group {
                 if hasDetail {
-                    // Presented full-screen, not pushed: every
+                    // Not pushed on the settings stack: every
                     // push form reconciled straight back to
-                    // Settings' root on device instead of
-                    // entering the AddOn's settings.
+                    // Settings' root on device, the detail's
+                    // live add-on controller collapsing the
+                    // typed path. The presenter stands a
+                    // replica of this page in its own stack
+                    // and pushes the detail there, so entry,
+                    // back button and edge swipe are the
+                    // system's own, as official's push is.
                     Button {
-                        presentedAddOn = addOn
+                        if !isReplica {
+                            LCAddOnDetailPresenter.present(
+                                identifier: addOn.identifier,
+                                from: anchor)
+                        }
                     } label: {
                         HStack {
                             Text(addOn.title)
@@ -386,8 +394,196 @@ struct LCAddOnsView: View {
     }
 }
 
-extension LCAddOn: Identifiable {
-    var id: String { identifier }
+/// The anchor a row tap reads: this page's scroll view (for
+/// its offset) and a view in its hierarchy (for the
+/// controller to present from).
+final class LCAddOnsAnchor {
+    weak var view: UIView?
+    weak var scrollView: UIScrollView?
+
+    var scrollOffset: CGPoint { scrollView?.contentOffset ?? .zero }
+
+    var presenter: UIViewController? {
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let controller = current as? UIViewController {
+                var top = controller
+                while let presented = top.presentedViewController {
+                    top = presented
+                }
+                return top
+            }
+            responder = current.next
+        }
+        return nil
+    }
+}
+
+/// Zero-size probe in the page's background: walks up to the
+/// list's scroll view and records it on the anchor. On the
+/// replica it also stands that scroll view at the real
+/// page's offset once it has laid out, so the page behind
+/// the push and the pop is the page the user left.
+private struct LCAddOnsAnchorView: UIViewRepresentable {
+    let anchor: LCAddOnsAnchor
+    let replicaScrollOffset: CGPoint?
+
+    func makeUIView(context: Context) -> ProbeView {
+        let view = ProbeView()
+        view.anchor = anchor
+        view.replicaScrollOffset = replicaScrollOffset
+        return view
+    }
+
+    func updateUIView(_ uiView: ProbeView, context: Context) {
+        uiView.anchor = anchor
+        uiView.replicaScrollOffset = replicaScrollOffset
+    }
+
+    final class ProbeView: UIView {
+        weak var anchor: LCAddOnsAnchor?
+        var replicaScrollOffset: CGPoint?
+        private var stoodReplica = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else { return }
+            anchor?.view = self
+            findScrollView()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if anchor?.scrollView == nil { findScrollView() }
+            standReplicaIfNeeded()
+        }
+
+        private func findScrollView() {
+            // Nearest ancestor whose subtree holds a scroll
+            // view: the list itself where the probe stands
+            // inside it, else the page container holding both
+            // probe and list. Pre-order finds the list before
+            // any scroll view nested in its rows.
+            var ancestor = superview
+            while let current = ancestor {
+                if let scroll = current as? UIScrollView {
+                    anchor?.scrollView = scroll
+                    return
+                }
+                if let scroll = Self.firstScrollView(in: current) {
+                    anchor?.scrollView = scroll
+                    return
+                }
+                ancestor = current.superview
+            }
+        }
+
+        private static func firstScrollView(in view: UIView) -> UIScrollView? {
+            for subview in view.subviews {
+                if let scroll = subview as? UIScrollView,
+                   scroll.bounds.height > 100 {
+                    return scroll
+                }
+                if let found = firstScrollView(in: subview) {
+                    return found
+                }
+            }
+            return nil
+        }
+
+        private func standReplicaIfNeeded() {
+            guard !stoodReplica, let offset = replicaScrollOffset,
+                  let scroll = anchor?.scrollView,
+                  scroll.contentSize.height > 0 else { return }
+            stoodReplica = true
+            let maxY = max(0, scroll.contentSize.height - scroll.bounds.height
+                           + scroll.adjustedContentInset.bottom)
+            scroll.setContentOffset(
+                CGPoint(x: offset.x, y: min(offset.y, maxY)), animated: false)
+        }
+    }
+}
+
+/// Presents an add-on's detail with the system's own push:
+/// a navigation controller holding a replica of the Add-Ons
+/// page, presented without animation over the real page it
+/// copies, then the detail pushed animated at once -- entry
+/// from the right, back button and left-edge swipe back all
+/// the system's, as official's push has them. The detail
+/// cannot stand on the settings stack itself: its live
+/// add-on controller collapses the typed path back to
+/// Settings' root on device, whichever link form pushes it.
+/// Here the add-on can hide bars and nest its own stack
+/// freely; the worst it collapses to is the replica. When
+/// the pop lands back on the replica, the whole stack is
+/// dismissed without animation, revealing the real page
+/// standing exactly where the replica stood.
+@MainActor
+enum LCAddOnDetailPresenter {
+    private static var session: Session?
+
+    static func present(identifier: String, from anchor: LCAddOnsAnchor) {
+        guard session == nil, let presenter = anchor.presenter else { return }
+        let replica = UIHostingController(
+            rootView: LCAddOnsView(isReplica: true,
+                                   replicaScrollOffset: anchor.scrollOffset))
+        replica.title = "nc.addOns.title".loc
+        // The replica is scenery for the transition: the real
+        // page under it takes every touch once revealed.
+        replica.view.isUserInteractionEnabled = false
+        let detail = UIHostingController(
+            rootView: LCAddOnDetailView(identifier: identifier))
+        let navigation = UINavigationController(rootViewController: replica)
+        navigation.modalPresentationStyle = .fullScreen
+        let session = Session(navigation: navigation, replica: replica)
+        navigation.delegate = session
+        self.session = session
+        // No presentation animation of its own: the replica
+        // lands over its identical original unseen, and the
+        // push that follows in the same breath is the one
+        // animation the user sees.
+        presenter.present(navigation, animated: false) {
+            navigation.pushViewController(detail, animated: true)
+        }
+    }
+
+    private final class Session: NSObject, UINavigationControllerDelegate {
+        weak var navigation: UINavigationController?
+        weak var replica: UIViewController?
+        private var pushedDetail = false
+
+        init(navigation: UINavigationController, replica: UIViewController) {
+            self.navigation = navigation
+            self.replica = replica
+        }
+
+        func navigationController(
+            _ navigationController: UINavigationController,
+            willShow viewController: UIViewController, animated: Bool) {
+            if viewController === replica {
+                // Whatever the add-on did to the bar while its
+                // page stood, the replica shows it as the real
+                // page does.
+                navigationController.setNavigationBarHidden(false, animated: animated)
+            }
+        }
+
+        func navigationController(
+            _ navigationController: UINavigationController,
+            didShow viewController: UIViewController, animated: Bool) {
+            if viewController !== replica {
+                pushedDetail = true
+                return
+            }
+            guard pushedDetail else { return }
+            // The pop has landed on the replica: dismiss
+            // without animation onto the identical real page.
+            pushedDetail = false
+            navigationController.dismiss(animated: false) {
+                LCAddOnDetailPresenter.session = nil
+            }
+        }
+    }
 }
 
 /// One add-on's detail page, behind its row: the host's rows
