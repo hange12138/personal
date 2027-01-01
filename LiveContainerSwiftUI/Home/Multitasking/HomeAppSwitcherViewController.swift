@@ -3028,7 +3028,17 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         let overlay = UIView(frame: view.bounds)
         overlay.clipsToBounds = true
         overlay.isUserInteractionEnabled = false
-        overlay.backgroundColor = UIColor(white: 0.13, alpha: 1)
+        // A live portal's overlay stands clear: the
+        // portal fills it whole, and any frame its
+        // clone has not landed in -- the tap, the
+        // transfer to the main window at the landing
+        // -- shows the live app under it, the same
+        // picture, where the dark ground showed as a
+        // full-screen dip and then dissolved over
+        // that app. A still's overlay keeps the dark
+        // ground its letterbox has always stood on.
+        overlay.backgroundColor = card.pictureIsLivePortal
+            ? .clear : UIColor(white: 0.13, alpha: 1)
         copy.frame = overlay.bounds
         copy.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         overlay.addSubview(copy)
@@ -3143,6 +3153,7 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
                 guard let self, self.isOpeningCard else { return }
                 self.handOffGrownCard(card, overlay: overlay,
                                       growthShadow: growthShadow,
+                                      growthCopy: copy,
                                       tappedAt: tappedAt,
                                       then: openReal, registerSettled: registerSettled)
             }
@@ -3179,6 +3190,7 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// existed to prevent.
     func handOffGrownCard(_ card: HomeAppSwitcherCard, overlay: UIView,
                                   growthShadow: UIView,
+                                  growthCopy: UIView,
                                   tappedAt: Date,
                                   then openReal: @escaping () -> Bool,
                                   registerSettled: @escaping (@escaping (Bool, String) -> Void) -> () -> Void) {
@@ -3556,6 +3568,11 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             if let window = self.desktopWindow {
                 HomeWallpaperLayer.returnDesktopGround(still: self.desktopStill, to: window)
             }
+            // A live growth's portal back under the
+            // face whole (a still's copy is discarded
+            // with the overlay, as before): the next
+            // tap grows the composited mirror again.
+            card.restoreGrowthPortal(growthCopy)
             card.restorePictureAfterGrowth()
             // The cards stand again, so the desktop
             // under them stands as the app left it.

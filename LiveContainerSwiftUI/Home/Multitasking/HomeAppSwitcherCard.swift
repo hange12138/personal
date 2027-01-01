@@ -140,6 +140,7 @@ func springVelocity(throw velocity: CGFloat, over distance: CGFloat) -> CGFloat 
 
 /// One running window as a card: its icon and name over its picture, the
 /// picture rounded as iOS rounds it, its shadow constant round it.
+@objc(HomeAppSwitcherCard)
 final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
     static let headerHeight: CGFloat = 30
     static let headerGap: CGFloat = 10
@@ -178,6 +179,11 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
     /// hide the source (the window is the app's own, to
     /// show and hide as it already does), and takes no
     /// touches (the card's gestures are the face's).
+    /// Also the zoom cover's live-entrance picture (see
+    /// `lc_openFullScreenWithZoomAnimated`): the same
+    /// mirror, stood over the adopted live window so
+    /// either surface covers the other's first frame.
+    @objc(makeLivePictureWithSource:)
     static func makeLivePicture(source: UIView) -> UIView? {
         guard source.bounds.width >= 8, source.bounds.height >= 8 else {
             LCNavLog("[LCNav] switcher card portal refused: source %.0fx%.0f",
@@ -446,13 +452,27 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         else { return nil }
         let copy: UIView
         if let liveSourceView {
-            // A live face grows live: a second portal of the
-            // same guest, never a snapshot of the first. If
-            // the mirror cannot be stood again there is no
-            // growth to show and the ordinary door opens.
-            guard let portal = Self.makeLivePicture(source: liveSourceView)
-            else { return nil }
-            copy = portal
+            // A live face grows live: the second portal
+            // stood under the face since the card rose,
+            // already composited, never a snapshot of the
+            // first and never a mirror created in the
+            // tap's own frame over a dark ground. Where
+            // none stands (a face stood before this
+            // road, a restore that could not re-stand
+            // it) one is made here as before; if the
+            // mirror cannot be stood there is no growth
+            // to show and the ordinary door opens.
+            if let prestood = growthPortal {
+                growthPortal = nil
+                prestood.removeFromSuperview()
+                copy = prestood
+                LCNavLog("[LCTime] switcher growth portal prestood")
+            } else {
+                guard let portal = Self.makeLivePicture(source: liveSourceView)
+                else { return nil }
+                copy = portal
+                LCNavLog("[LCTime] switcher growth portal fresh")
+            }
         } else if picture.subviews.isEmpty,
            let bitmap = Self.sharedBitmap(of: picture) {
             let imageView = UIImageView(frame: picture.bounds)
@@ -472,6 +492,30 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         Self.normalizePicture(copy)
         copy.isUserInteractionEnabled = false
         return copy
+    }
+
+    /// The growth portal handed back where the open it
+    /// grew into failed and this card stands again:
+    /// under the face whole, as it stood, so the next
+    /// tap grows a composited mirror again instead of
+    /// one made in that tap's frame. Nothing where
+    /// the face is no live portal, one already stands,
+    /// or the picture has been dropped whole.
+    func restoreGrowthPortal(_ portal: UIView) {
+        guard liveSourceView != nil, growthPortal == nil,
+              let picture, picture.superview === pictureView
+        else { return }
+        Self.normalizePicture(portal)
+        portal.layer.shadowOpacity = 0
+        portal.layer.borderWidth = 0
+        portal.autoresizingMask = []
+        portal.isUserInteractionEnabled = false
+        pictureView.insertSubview(portal, belowSubview: picture)
+        growthPortal = portal
+        if bounds.width > 0 {
+            setNeedsLayout()
+            layoutIfNeeded()
+        }
     }
 
     /// The picture's own bitmap, shared not copied: an image
@@ -536,6 +580,26 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
     /// snapshotting the first, which a portal does not
     /// promise to render into.
     private weak var liveSourceView: UIView?
+    /// The second portal, stood under the card's own at
+    /// the face's standing and already composited there
+    /// when a tap grows the card: a portal created at
+    /// the tap, over the dark overlay ground, with the
+    /// card's own portal hidden in that same breath,
+    /// flashed the ground for the frame its clone had
+    /// not landed in. Under the face it is also that
+    /// face's own first-frame cover -- two mirrors of
+    /// the one guest, either answering where the other
+    /// has not composited yet. Taken whole by
+    /// `growthPictureCopy`; handed back by
+    /// `restoreGrowthPortal` where the open it grew
+    /// into failed and the cards stand again.
+    private var growthPortal: UIView?
+    /// The standing picture is a live portal, for the
+    /// growth overlay's ground: clear, so a portal
+    /// frame not yet landed (the tap, the transfer to
+    /// the main window) shows the live app under it,
+    /// never a dark ground dissolving over it.
+    var pictureIsLivePortal: Bool { liveSourceView != nil }
     /// Where the standing picture came from, for the one
     /// log line that names it: portal, fresh, injected,
     /// standing-copy, noted, or none where no
@@ -743,6 +807,20 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
                 picture = portal
                 liveSourceView = source
                 pictureSource = "portal"
+                // The growth mirror, stood now under the
+                // face (inserted below): composited for
+                // as long as the card stands, so a tap
+                // never creates the surface it grows in
+                // the tap's own frame, and the face's
+                // first frame has a second mirror under
+                // it where its own clone has not landed
+                // over the dark ground yet.
+                growthPortal = Self.makeLivePicture(source: source)
+                LCNavLog("[LCTime] switcher portal stood sourceInWindow=%@ sourceHidden=%@ sourceAlpha=%.2f growthPortal=%@",
+                         source.window != nil ? "yes" : "no",
+                         source.isHidden ? "yes" : "no",
+                         source.alpha,
+                         growthPortal != nil ? "yes" : "no")
             } else if picture == nil, let injected = entry.injectedPicture {
                 picture = injected
                 pictureSource = "injected"
@@ -788,7 +866,23 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
             picture.layer.borderWidth = 0
             picture.autoresizingMask = []
             picture.isUserInteractionEnabled = false
-            pictureView.insertSubview(picture, at: 0)
+            // The growth mirror under the face whole,
+            // normalised and rimless as the face is;
+            // the layout stands both at the one
+            // geometry. No growth mirror (a still, a
+            // built-in, a terminated guest) inserts
+            // the picture exactly as before.
+            if let growthPortal {
+                Self.normalizePicture(growthPortal)
+                growthPortal.layer.shadowOpacity = 0
+                growthPortal.layer.borderWidth = 0
+                growthPortal.autoresizingMask = []
+                growthPortal.isUserInteractionEnabled = false
+                pictureView.insertSubview(growthPortal, at: 0)
+                pictureView.insertSubview(picture, at: 1)
+            } else {
+                pictureView.insertSubview(picture, at: 0)
+            }
             self.picture = picture
         }
 
@@ -846,6 +940,14 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
             Self.normalizePicture(picture)
             picture.removeFromSuperview()
         }
+        // The growth mirror goes with the face it stood
+        // under, whole; one already taken by a growth
+        // is that growth's, no longer this card's.
+        if let growthPortal {
+            Self.normalizePicture(growthPortal)
+            growthPortal.removeFromSuperview()
+        }
+        growthPortal = nil
         picture = nil
         liveSourceView = nil
         pictureSource = "none"
@@ -896,8 +998,14 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         // full-screen window's is the card's shape and fills it, a small
         // or split one's stands at its own, never cropped to pretend it
         // was full screen and never resized at the bounds.
-        if let view = self.picture, picture.width > 0, picture.height > 0,
-           view.bounds.width > 0, view.bounds.height > 0 {
+        // The growth mirror at the face's geometry
+        // exactly, under it: the two mirrors are the
+        // one picture at two depths, and a growth
+        // taken from under the face starts where the
+        // face stands on the glass.
+        for view in [self.picture, growthPortal].compactMap({ $0 })
+        where picture.width > 0 && picture.height > 0
+            && view.bounds.width > 0 && view.bounds.height > 0 {
             // A picture of the card's own shape, rounding apart,
             // fills it whole: the smaller share left a hair of
             // the dark ground showing at one edge, a rim that

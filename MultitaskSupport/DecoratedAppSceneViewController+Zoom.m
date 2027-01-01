@@ -2555,26 +2555,44 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     UIView *snapshot = liveSwap ? nil : [self lc_cachedCoverPicture];
     // Live mode, guest alive (it has stood and left by a
     // commit; a cold window has not, and its launch
-    // screen stands whole): no entrance picture -- the
-    // live window adopted at cover-in-window is the
-    // picture the zoom grows, as in a live swap. The
-    // cached tier stands only where the guest cannot be
-    // read live: cold, wiped, or no scene at a usable
-    // size.
+    // screen stands whole): no entrance still -- a
+    // portal mirror of the guest stands as the cover's
+    // picture over the live window adopted at
+    // cover-in-window, the two surfaces the one picture
+    // at two depths. No picture at all left the cover's
+    // opaque system ground as the only surface under a
+    // live window reparenting into the cover and
+    // unhiding from alpha nought in that same breath:
+    // a frame the remote layer had not composited in
+    // its new home showed the ground whole inside the
+    // growing cover. Either surface answering covers
+    // the other's first frame; the finish sinks the
+    // mirror exactly as it sinks a still. Where the
+    // mirror cannot be stood the live window alone
+    // answers, as before. The cached tier stands only
+    // where the guest cannot be read live: cold, wiped,
+    // or no scene at a usable size.
     if (!liveSwap && lc_wantsLivePictureMode()
         && [self lc_guestHasStood]
         && ![self lc_pictureWipeBlocked]
         && self.appSceneVC.view.bounds.size.width >= 8
         && self.appSceneVC.view.bounds.size.height >= 8) {
         liveEntrance = YES;
-        snapshot = nil;
+        UIView *content = self.appSceneVC.contentView;
+        snapshot = content
+            ? [HomeAppSwitcherCard makeLivePictureWithSource:content]
+            : nil;
+        LCNavLogF(@"[LCTime] zoomLiveEntrance portal=%@ contentInWindow=%@ viewAlpha=%.2f",
+                  snapshot ? @"yes" : @"refused",
+                  content.window ? @"yes" : @"no",
+                  self.view.alpha);
     }
     self.lc_deferLaunchPictureRender = NO;
     self.lc_launchPictureLateBlock = nil;
 
     LCZoomSnapshotViewController *vc = [[LCZoomSnapshotViewController alloc]
         initWithSnapshotView:snapshot
-              isLaunchScreen:liveSwap ? NO
+              isLaunchScreen:(liveSwap || liveEntrance) ? NO
                                       : self.lc_lastCoverPictureWasLaunchScreen
                     liveSwap:liveSwap];
     __weak typeof(self) weakSelf = self;

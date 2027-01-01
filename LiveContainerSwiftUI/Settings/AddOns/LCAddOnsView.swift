@@ -539,12 +539,31 @@ enum LCAddOnDetailPresenter {
     private static var session: Session?
 
     static func present(identifier: String, from anchor: LCAddOnsAnchor) {
-        guard session == nil, let presenter = anchor.presenter else { return }
+        guard session == nil, let presenter = anchor.presenter else {
+            LCNavLog("[LCTime] addOnDetail present refused session=%@ presenter=%@ id=%@",
+                     session == nil ? "none" : "standing",
+                     anchor.presenter == nil ? "nil" : "yes", identifier)
+            return
+        }
+        LCNavLog("[LCTime] addOnDetail present begin id=%@ presenter=%@ anchorOffset=%.1f,%.1f snapshot=%d owners=%d",
+                 identifier, String(describing: type(of: presenter)),
+                 anchor.scrollOffset.x, anchor.scrollOffset.y,
+                 anchor.snapshotAddOns.count, anchor.snapshotPageOwnerIDs.count)
+        // The replica wears the real page's dress whole: the
+        // settings stack hands the real page its UIKit page
+        // margins and the named inset-grouped list style
+        // (SettingsPageView), and a replica built bare took
+        // SwiftUI's wider default top margin instead -- the
+        // page standing a step lower than the one it copies,
+        // seen at every entry and return.
         let replica = UIHostingController(
             rootView: LCAddOnsView(isReplica: true,
                                    replicaScrollOffset: anchor.scrollOffset,
                                    preloadedAddOns: anchor.snapshotAddOns,
-                                   preloadedPageOwnerIDs: anchor.snapshotPageOwnerIDs))
+                                   preloadedPageOwnerIDs: anchor.snapshotPageOwnerIDs)
+                .settingsPageMargins()
+                .listStyle(.insetGrouped)
+                .formStyle(.grouped))
         replica.title = "nc.addOns.title".loc
         // The replica is scenery for the transition: the real
         // page under it takes every touch once revealed.
@@ -561,7 +580,8 @@ enum LCAddOnDetailPresenter {
         let navigation = UINavigationController()
         navigation.setViewControllers([pad, replica], animated: false)
         navigation.modalPresentationStyle = .fullScreen
-        let session = Session(navigation: navigation, replica: replica)
+        let session = Session(navigation: navigation, replica: replica,
+                              detail: detail)
         navigation.delegate = session
         self.session = session
         // No presentation animation of its own: the replica
@@ -569,6 +589,9 @@ enum LCAddOnDetailPresenter {
         // push that follows in the same breath is the one
         // animation the user sees.
         presenter.present(navigation, animated: false) {
+            LCNavLog("[LCTime] addOnDetail present done, push detail id=%@ stack=%d",
+                     identifier, navigation.viewControllers.count)
+            session.logGeometry("replicaAtPresent", of: replica)
             navigation.pushViewController(detail, animated: true)
         }
     }
@@ -584,11 +607,13 @@ enum LCAddOnDetailPresenter {
                                  UIGestureRecognizerDelegate {
         weak var navigation: UINavigationController?
         weak var replica: UIViewController?
+        weak var detail: UIViewController?
         private var pushedDetail = false
         /// The host pop's original delegate, chained: the guard
         /// answers first, everything else forwards.
         private weak var hostPopDelegate: UIGestureRecognizerDelegate?
         private var inners: [WeakInner] = []
+        private var lastAttachReading = ""
 
         private final class WeakInner {
             weak var navigation: UINavigationController?
@@ -599,15 +624,64 @@ enum LCAddOnDetailPresenter {
             }
         }
 
-        init(navigation: UINavigationController, replica: UIViewController) {
+        init(navigation: UINavigationController, replica: UIViewController,
+             detail: UIViewController) {
             self.navigation = navigation
             self.replica = replica
+            self.detail = detail
             super.init()
             if let pop = navigation.interactivePopGestureRecognizer {
                 hostPopDelegate = pop.delegate
                 pop.delegate = self
                 pop.isEnabled = true
             }
+            LCNavLog("[LCTime] addOnDetail session hostPop=%@ chainedDelegate=%@",
+                     navigation.interactivePopGestureRecognizer == nil ? "nil" : "yes",
+                     hostPopDelegate.map { String(describing: type(of: $0)) } ?? "nil")
+        }
+
+        /// One geometry line for a page of this stack: where it
+        /// stands, what safe area it was handed, and where its
+        /// list is scrolled -- the three readings a shifted
+        /// replica separates on.
+        func logGeometry(_ label: String, of controller: UIViewController?) {
+            guard let controller else { return }
+            let view = controller.view
+            let scroll = Self.firstScrollView(in: view)
+            LCNavLog("[LCTime] addOnDetail %@ frame=%.1f,%.1f %.1fx%.1f safeArea=%.1f,%.1f,%.1f,%.1f navBarHidden=%@ navBar=%.1f,%.1f %.1fx%.1f scrollOffset=%@ adjustedInsetTop=%@ content=%.1fx%.1f",
+                     label,
+                     view.frame.origin.x, view.frame.origin.y,
+                     view.frame.width, view.frame.height,
+                     view.safeAreaInsets.top, view.safeAreaInsets.left,
+                     view.safeAreaInsets.bottom, view.safeAreaInsets.right,
+                     navigation?.isNavigationBarHidden == true ? "yes" : "no",
+                     navigation?.navigationBar.frame.origin.x ?? -1,
+                     navigation?.navigationBar.frame.origin.y ?? -1,
+                     navigation?.navigationBar.frame.width ?? -1,
+                     navigation?.navigationBar.frame.height ?? -1,
+                     scroll.map { String(format: "%.1f,%.1f",
+                                         $0.contentOffset.x, $0.contentOffset.y) } ?? "none",
+                     scroll.map { String(format: "%.1f", $0.adjustedContentInset.top) } ?? "none",
+                     scroll?.contentSize.width ?? -1,
+                     scroll?.contentSize.height ?? -1)
+        }
+
+        private static func firstScrollView(in view: UIView) -> UIScrollView? {
+            for subview in view.subviews {
+                if let scroll = subview as? UIScrollView,
+                   scroll.bounds.height > 100 {
+                    return scroll
+                }
+                if let found = firstScrollView(in: subview) {
+                    return found
+                }
+            }
+            return nil
+        }
+
+        private var innerDepths: String {
+            inners.map { String($0.navigation?.viewControllers.count ?? -1) }
+                .joined(separator: ",")
         }
 
         /// Whether every inner stack stands at its root, so the
@@ -624,17 +698,33 @@ enum LCAddOnDetailPresenter {
             }
             inners.removeAll { $0.navigation == nil }
             syncPopEnabled()
+            // Attach is re-asked on every SwiftUI update of the
+            // detail; only a changed stack earns a line.
+            let reading = "\(inners.count):\(innerDepths)"
+            if reading != lastAttachReading {
+                lastAttachReading = reading
+                LCNavLog("[LCTime] addOnDetail attachInner inners=%d depths=%@ hostPopEnabled=%@",
+                         inners.count, innerDepths,
+                         navigation?.interactivePopGestureRecognizer?.isEnabled == true ? "yes" : "no")
+            }
         }
 
-        /// One pop recognizer owns the left edge at a time: the
-        /// inner stack's below its root, the host stack's at it.
+        /// Every pop recognizer stays enabled, and the level
+        /// guard in each `gestureRecognizerShouldBegin` decides
+        /// whose swipe it is at the moment the finger moves.
+        /// Toggling `isEnabled` by level cached that decision
+        /// at attach/willShow time: a stack whose depth settled
+        /// afterwards (the add-on standing its own stack up
+        /// after the first build, a level changed without this
+        /// delegate hearing) left the host pop switched off at
+        /// the add-on's root -- no swipe back, the button
+        /// alone answering. A refused recognizer fails alone;
+        /// the other stack's pop still begins, which is how
+        /// nested navigation controllers arbitrate unassisted.
         private func syncPopEnabled() {
-            let atRoot = innerAtRoot
-            navigation?.interactivePopGestureRecognizer?.isEnabled = atRoot
+            navigation?.interactivePopGestureRecognizer?.isEnabled = true
             for inner in inners {
-                guard let controller = inner.navigation else { continue }
-                controller.interactivePopGestureRecognizer?.isEnabled =
-                    controller.viewControllers.count > 1
+                inner.navigation?.interactivePopGestureRecognizer?.isEnabled = true
             }
         }
 
@@ -642,8 +732,26 @@ enum LCAddOnDetailPresenter {
 
         func gestureRecognizerShouldBegin(
             _ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard innerAtRoot else { return false }
-            return hostPopDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
+            // The host swipe answers only from the detail, at
+            // the add-on's root, with no transition already
+            // running. The chained system delegate is asked and
+            // logged but no longer vetoes: its answer also
+            // weighs the scene's activation, which the holds
+            // standing over other scenes can leave reading
+            // deactivated here -- the swipe refused whole while
+            // the back button, no gesture at all, still pops.
+            let chained = hostPopDelegate?.gestureRecognizerShouldBegin?(gestureRecognizer)
+            let topIsDetail = navigation?.topViewController === detail
+            let transitioning = navigation?.transitionCoordinator != nil
+            let answer = innerAtRoot && topIsDetail && !transitioning
+            LCNavLog("[LCTime] addOnDetail hostPop shouldBegin=%@ innerAtRoot=%@ depths=%@ topIsDetail=%@ transitioning=%@ chained=%@ hostPopEnabled=%@",
+                     answer ? "yes" : "no",
+                     innerAtRoot ? "yes" : "no", innerDepths,
+                     topIsDetail ? "yes" : "no",
+                     transitioning ? "yes" : "no",
+                     chained.map { $0 ? "yes" : "no" } ?? "none",
+                     gestureRecognizer.isEnabled ? "yes" : "no")
+            return answer
         }
 
         func gestureRecognizer(
@@ -690,6 +798,16 @@ enum LCAddOnDetailPresenter {
                 // page stood, the replica shows it as the real
                 // page does.
                 navigationController.setNavigationBarHidden(false, animated: animated)
+                if pushedDetail {
+                    LCNavLog("[LCTime] addOnDetail return willShow replica via=%@ animated=%@ depths=%@",
+                             navigationController.transitionCoordinator?.isInteractive == true
+                                 ? "gesture" : "button",
+                             animated ? "yes" : "no", innerDepths)
+                }
+            } else if viewController === detail {
+                LCNavLog("[LCTime] addOnDetail push willShow detail animated=%@ stack=%d",
+                         animated ? "yes" : "no",
+                         navigationController.viewControllers.count)
             }
         }
 
@@ -704,13 +822,22 @@ enum LCAddOnDetailPresenter {
             }
             if viewController !== replica {
                 pushedDetail = true
+                LCNavLog("[LCTime] addOnDetail push didShow detail stack=%d depths=%@ hostPopEnabled=%@",
+                         navigationController.viewControllers.count, innerDepths,
+                         navigationController.interactivePopGestureRecognizer?.isEnabled == true
+                             ? "yes" : "no")
+                logGeometry("detailAtDidShow", of: detail)
                 return
             }
             guard pushedDetail else { return }
             // The pop has landed on the replica: dismiss
             // without animation onto the identical real page.
             pushedDetail = false
+            LCNavLog("[LCTime] addOnDetail return didShow replica, dismiss stack=%d",
+                     navigationController.viewControllers.count)
+            logGeometry("replicaAtReturn", of: replica)
             navigationController.dismiss(animated: false) {
+                LCNavLog("[LCTime] addOnDetail dismiss done")
                 LCAddOnDetailPresenter.session = nil
             }
         }
@@ -824,7 +951,7 @@ struct LCAddOnDetailView: View {
 /// the add-on's root the swipe pops one inner level with the
 /// system's own gesture, the layered swipe official's host
 /// cannot offer; at the root the inner pop stands down
-/// (refused and disabled) so the host stack's pop owns the
+/// (refused at swipe time) so the host stack's pop owns the
 /// swipe back to Add-Ons. The takeover is unconditional but
 /// chained: the add-on's own gesture delegate still hears
 /// every question after the host's level guard. The presenter
@@ -888,8 +1015,13 @@ struct LCAddOnSettingsPage: UIViewControllerRepresentable {
                 if pop.delegate !== self {
                     taken.append(Taken(navigation))
                     pop.delegate = self
+                    LCNavLog("[LCTime] addOnDetail innerPop takenOver depth=%d",
+                             navigation.viewControllers.count)
                 }
-                pop.isEnabled = navigation.viewControllers.count > 1
+                // Always enabled, as the host pop is: the
+                // root refusal below is asked at swipe time,
+                // where a cached enabled state only goes stale.
+                pop.isEnabled = true
             }
             taken.removeAll { $0.navigation == nil }
         }
@@ -906,11 +1038,16 @@ struct LCAddOnSettingsPage: UIViewControllerRepresentable {
         /// add-on's delegate still answers for itself.
         func gestureRecognizerShouldBegin(
             _ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let taken = taken(for: gestureRecognizer),
-                  (taken.navigation?.viewControllers.count ?? 0) > 1 else {
+            let depth = taken(for: gestureRecognizer)?.navigation?.viewControllers.count ?? -1
+            guard let taken = taken(for: gestureRecognizer), depth > 1 else {
+                LCNavLog("[LCTime] addOnDetail innerPop shouldBegin=no depth=%d (host owns the swipe)",
+                         depth)
                 return false
             }
-            return taken.delegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
+            let answer = taken.delegate?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? true
+            LCNavLog("[LCTime] addOnDetail innerPop shouldBegin=%@ depth=%d",
+                     answer ? "yes" : "no", depth)
+            return answer
         }
 
         func gestureRecognizer(
