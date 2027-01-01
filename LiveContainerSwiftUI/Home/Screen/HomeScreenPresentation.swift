@@ -53,55 +53,11 @@ struct HomeScreenPresentation: ViewModifier {
                     // black cover, as the leading-edge zoom dismissal does.
                     .presentationBackground(.clear)
             }
-            // A guest app, through this very presentation: the same
-            // namespace, the real icon as source, the snapshot-and-live-
-            // window controller as content. Not a UIKit zoom from a
-            // stand-in view — that left the real icon on the desktop.
-            .fullScreenCover(item: $guestCover.cover, onDismiss: {
-                // onDismiss carries no item; the state claims it for the
-                // controller that actually left, oldest first — a late
-                // report can never tear down the cover now up.
-                LCZoomCoverState.shared.handleCoverOnDismiss()
-            }) { cover in
-                // The bottom system gesture deferred to this
-                // cover, only where the bottom swipe is on
-                // (see `LCBottomSwipeHome`, on unless turned
-                // off): declared here, on the SwiftUI cover
-                // content itself, and again on the cover
-                // controller (`preferredScreenEdges...`),
-                // the two channels the system reads. A guest
-                // cover is a maximized guest by construction,
-                // so the deferral stands exactly while one
-                // does and nowhere else; off, the empty set,
-                // and going home stays the single system
-                // swipe. The deferral is one swipe deep, so
-                // a spring-back toggles it through
-                // `deferralSuspended` (.bottom -> [] ->
-                // .bottom) to re-declare it for the next
-                // swipe. On, the first swipe up from the
-                // bottom rim is this cover's (its bottom
-                // sensor claims it and the driver reads it),
-                // as a game's first swipe is the game's.
-                let base = LCZoomCoverView(controller: cover.controller)
-                    .preferredColorScheme(LCZoomSnapshotViewController.hostColorScheme)
-                    .ignoresSafeArea()
-                    .defersSystemGestures(on: LCBottomSwipeHome.isEnabled
-                        && !guestCover.deferralSuspended ? .bottom : [])
-                // The zoom transition only where a real icon
-                // source stands: a cover raised with no
-                // source (search, a link, the dock, Reduce
-                // Motion) arrives unanimated and names no
-                // source, but still carries the sensors and
-                // the deferral above.
-                Group {
-                    if cover.sourceID.isEmpty {
-                        base
-                    } else {
-                        base.navigationTransition(.zoom(sourceID: cover.sourceID, in: zoomNamespace))
-                    }
-                }
-                .presentationBackground(.clear)
-            }
+            // A guest app's cover is presented by UIKit
+            // `.overFullScreen` (LCZoomCoverState.present),
+            // never through this SwiftUI presentation: the
+            // presenter stays in the window under it, which
+            // is what the switching flashes needed.
             // A guest's zoom over the same one live blurred layer
             // a built-in screen gets (HomeScreenView): stood as
             // the cover opens, out as it leaves, kept where the

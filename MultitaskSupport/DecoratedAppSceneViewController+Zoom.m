@@ -2749,43 +2749,22 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             // the settled report for an open this swap superseded.
             [strongSelf lc_reportOpenStandingOrFailed:@"zoom swapped down, window placed"];
         };
-        UIView *host = [MultitaskDockManager shared].windowHostingView;
-        BOOL hostInWindow = host.window != nil;
+        // The cover is UIKit `.overFullScreen`: the stage
+        // never left the window, so the live window moves
+        // back onto it in this turn, the now-empty cover
+        // is hidden so its dismissal shows nothing, and
+        // the caller places the window at once. No shield
+        // and no polling for a stage return — under the
+        // old SwiftUI cover that gap, and the still that
+        // shielded it without its traffic lights, was the
+        // maximize-to-small flash.
         LCNavLogF(@"[LCNav] timing downSwap hostInWindow=%@",
-                  hostInWindow ? @"yes" : @"no");
-        if (hostInWindow) {
-            // The stage never left the window: the live window moves
-            // onto it in this turn, the now-empty cover is hidden so
-            // SwiftUI taking its time over the removal shows nothing,
-            // and the caller places the window at once.
-            [self lc_cleanupZoomGoesHome:NO];
-            vc.view.hidden = YES;
-            [vc dismissZoomAnimated:NO completion:nil];
-            placeWindow();
-            return;
-        }
-        // A full-screen cover took the presenter — stage and all — out
-        // of the window, so the stage only returns when SwiftUI takes
-        // the cover down. A copy of the standing picture, where
-        // one stands, shields that gap; where none does, no
-        // shield and nothing captured for one. The live window
-        // is put back on the stage in this same turn, and the
-        // shield comes down the moment the stage is in the
-        // window again.
-        UIView *shield = self.view.hidden
-            ? nil : [self lc_standingPictureCopy];
-        if (shield) {
-            if (self.view.superview) {
-                shield.frame = [self.view.superview convertRect:self.view.frame toView:window];
-            }
-            shield.userInteractionEnabled = NO;
-            [window addSubview:shield];
-        }
-        LCNavLogF(@"[LCNav] timing shield up=%@ hostInWindow=no",
-                  shield ? @"yes" : @"no");
+                  [MultitaskDockManager shared].windowHostingView.window
+                      ? @"yes" : @"no");
         [self lc_cleanupZoomGoesHome:NO];
+        vc.view.hidden = YES;
         [vc dismissZoomAnimated:NO completion:nil];
-        [self lc_settleZoomSwapShield:shield host:host deadline:CACurrentMediaTime() + 0.35 completion:placeWindow];
+        placeWindow();
         return;
     }
     // Going home, or a down-swap with no window to swap in.
@@ -2810,42 +2789,6 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             [strongSelf lc_reportOpenStandingOrFailed:@"zoom dismissed down, window placed"];
         }
     }];
-}
-
-/// The stage coming back under a dismissed full-screen cover, watched a
-/// frame at a time: the snapshot shield comes down and the
-/// caller's completion runs — once, here or at the deadline, never
-/// wedged behind a stage that does not return.
-- (void)lc_settleZoomSwapShield:(UIView *)shield host:(UIView *)host deadline:(NSTimeInterval)deadline completion:(void (^)(void))completion {
-    if (host.window || CACurrentMediaTime() >= deadline) {
-        LCNavLogF(@"[LCNav] timing shield down hostInWindow=%@ deadline=%@",
-                  host.window ? @"yes" : @"no",
-                  host.window ? @"no" : @"yes");
-        [shield removeFromSuperview];
-        if (completion) completion();
-        return;
-    }
-    __weak typeof(self) weakSelf = self;
-    // Asked again next runloop turn, not 16ms later: the stage
-    // returns when SwiftUI takes the cover down, and a fixed
-    // frame-length sleep after that moment was dead time in
-    // front of the shrink animation -- up to a whole frame of
-    // the window standing still after everything was ready.
-    // Each turn yields the main queue whole, so the dismissal
-    // that returns the stage is never starved by the asking,
-    // and the common case lands a turn after the stage does.
-    // The bound is a deadline, not a turn count: turns can
-    // pass faster than frames, and the wait this replaces
-    // was 20 x 16ms of wall time.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) {
-            [shield removeFromSuperview];
-            if (completion) completion();
-            return;
-        }
-        [strongSelf lc_settleZoomSwapShield:shield host:host deadline:deadline completion:completion];
-    });
 }
 
 /// Closes through the system: the picture shrinks into the icon, the same

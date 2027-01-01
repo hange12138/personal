@@ -32,22 +32,23 @@ import Combine
 import SwiftUI
 import UIKit
 
-/// The one guest-app cover, as SwiftUI state — the single truth for whether
-/// a guest is presented. This is the refactor that matters: the guest now
-/// goes through the very same SwiftUI presentation as Settings and an app's
-/// settings (`fullScreenCover` + `navigationTransition(.zoom(sourceID:))`
-/// in HomeScreenPresentation), whose source is the real desktop icon marked
-/// `matchedTransitionSource`. The old UIKit `preferredTransition = .zoom`
-/// could only be handed a transparent stand-in view at the icon's frame, so
-/// the system hid the stand-in and the real icon stayed sitting on the
-/// desktop while its app grew — seen on device, and hiding the icon by hand
-/// never landed on the right frame. SwiftUI's zoom grows the cover
-/// out of the real icon and lands back on it, exactly as App
-/// Settings does on device. The icon's hiding is the system's
-/// whole, at every door: a card-raised cover arrives unanimated
-/// under the grown card, and its dismissal still shrinks back
-/// into the real icon through the same zoom, as it did before
-/// any hand hiding was added.
+/// The one guest-app cover — the single truth for whether a guest is
+/// presented. Presentation is UIKit `.overFullScreen` from the window's
+/// root controller: the presenter (desktop, stage, live window host)
+/// never leaves the window, so a down-swap needs no shield and no
+/// polling for the stage's return, a live swap adopts in the same
+/// breath the cover lands, and the guest eats no scene diff from its
+/// stage vanishing. The old SwiftUI `fullScreenCover` took the whole
+/// presenter out of the window on every maximize — white ground
+/// standing while adoption queued, shield-and-poll on the way down,
+/// quarantine layer-order flashes into the cards: the switching
+/// flashes, structural, not timing. The zoom is UIKit's
+/// `preferredTransition = .zoom(sourceView:)` (iOS 18+) aimed at the
+/// real desktop icon view, located through the probe each icon
+/// registers (`HomeZoomSource`); where no real icon view can be
+/// sworn to, the cover arrives unanimated and the mirror driver
+/// still owns the edges — never a transparent stand-in, which left
+/// the real icon sitting on the desktop while its app grew.
 @objc(LCZoomCoverState)
 final class LCZoomCoverState: NSObject, ObservableObject {
     @objc static let shared = LCZoomCoverState()
@@ -84,21 +85,24 @@ final class LCZoomCoverState: NSObject, ObservableObject {
     }
     private var nextGeneration = 0
     /// The bottom deferral momentarily withdrawn so the
-    /// SwiftUI declaration toggles .bottom -> [] -> .bottom
-    /// across a runloop and the system re-reads it: the
-    /// deferral is one swipe deep, and a spring-back that
-    /// spent it left the next swipe the system's home
-    /// gesture. Only `resetDeferral` writes it.
+    /// cover controller's override toggles .bottom -> []
+    /// -> .bottom across a runloop and the system re-reads
+    /// it: the deferral is one swipe deep, and a
+    /// spring-back that spent it left the next swipe the
+    /// system's home gesture. Only `resetDeferral` writes
+    /// it; the cover's `preferredScreenEdges...` reads it.
     @Published var deferralSuspended = false
 
     /// Re-declare the bottom deferral after a spring-back
-    /// spent it, through the state the presentation reads.
+    /// spent it, through the cover controller's override.
     func resetDeferral() {
-        guard cover != nil, LCBottomSwipeHome.isEnabled,
+        guard let cover, LCBottomSwipeHome.isEnabled,
               !deferralSuspended else { return }
         deferralSuspended = true
+        cover.controller.redeclareDeferral()
         DispatchQueue.main.async { [weak self] in
             self?.deferralSuspended = false
+            self?.cover?.controller.redeclareDeferral()
         }
     }
 
@@ -178,6 +182,78 @@ final class LCZoomCoverState: NSObject, ObservableObject {
     }
     @objc var isCoverUp: Bool { cover != nil }
 
+
+    /// Real desktop icon views, by item id, registered by
+    /// the probe `HomeZoomSource` stands behind each icon.
+    /// Weak: a page scrolled away takes its icons with it,
+    /// and a stale view must never be zoomed from.
+    private var iconProbes: [String: WeakIconProbe] = [:]
+    final class WeakIconProbe {
+        weak var view: UIView?
+        init(_ view: UIView) { self.view = view }
+    }
+    func registerIconProbe(_ view: UIView, id: String) {
+        iconProbes[id] = WeakIconProbe(view)
+    }
+    func unregisterIconProbe(_ view: UIView, id: String) {
+        if iconProbes[id]?.view === view { iconProbes[id] = nil }
+    }
+
+    /// The real icon view for a source id: the deepest view
+    /// in the probe's window whose frame on the glass is
+    /// the probe's own and which actually draws (layer
+    /// contents or an image) — the icon artwork itself, not
+    /// the transparent probe standing behind it. The system
+    /// hides this view for the zoom, as it hides the icon
+    /// on the Home Screen. Nil where nothing can be sworn
+    /// to: the cover then arrives unanimated rather than
+    /// zooming from a stand-in.
+    func realIconView(sourceID: String) -> UIView? {
+        guard !sourceID.isEmpty,
+              let probe = iconProbes[sourceID]?.view,
+              let window = probe.window else { return nil }
+        let target = probe.convert(probe.bounds, to: window)
+        guard target.width > 8, target.height > 8 else { return nil }
+        var best: UIView?
+        var bestDepth = -1
+        func walk(_ view: UIView, depth: Int) {
+            if view !== probe, view.window === window, !view.isHidden,
+               view.alpha > 0.01 {
+                let frame = view.convert(view.bounds, to: window)
+                if abs(frame.minX - target.minX) < 2,
+                   abs(frame.minY - target.minY) < 2,
+                   abs(frame.width - target.width) < 2,
+                   abs(frame.height - target.height) < 2,
+                   view.layer.contents != nil
+                    || (view as? UIImageView)?.image != nil,
+                   depth > bestDepth {
+                    best = view
+                    bestDepth = depth
+                }
+            }
+            for sub in view.subviews { walk(sub, depth: depth + 1) }
+        }
+        walk(window, depth: 0)
+        return best
+    }
+
+    /// Who presents the cover: the window root's topmost
+    /// presented controller that is not a guest cover
+    /// itself. `.overFullScreen` keeps every presenter in
+    /// the window under the cover.
+    private func presenter() -> UIViewController? {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        let window = windows.first { $0.isKeyWindow } ?? windows.first
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController,
+              !(presented is LCZoomSnapshotViewController) {
+            top = presented
+        }
+        return top
+    }
+
     /// Puts the cover up. Refuses when one is already up — one guest cover
     /// exists at a time, and a second would tear the first's window down.
     @objc(presentController:sourceID:animated:)
@@ -227,32 +303,75 @@ final class LCZoomCoverState: NSObject, ObservableObject {
         let made = Cover(sourceID: sourceID, controller: controller,
                          generation: generation, cardGate: cardGate,
                          landingCrossPage: landingCrossPage)
-        if animated {
-            cover = made
-        } else {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { cover = made }
+        guard let presenter = presenter() else { return false }
+        // UIKit `.overFullScreen`: the presenter — desktop,
+        // stage and live window host — stays in the window
+        // under the cover whole. Adoption lands in the same
+        // breath the cover's view reaches the window (its
+        // probe), so a live swap's ground never stands and
+        // the guest eats no stage-vanishing diff.
+        controller.modalPresentationStyle = .overFullScreen
+        var zoomAnimated = false
+        if animated, #available(iOS 18.0, *),
+           let icon = realIconView(sourceID: sourceID) {
+            controller.preferredTransition = .zoom(sourceView: icon)
+            zoomAnimated = true
         }
+        // State first: observers (desktop blur, widgets)
+        // read the cover standing before it rises, as they
+        // did under the SwiftUI binding.
+        cover = made
+        LCNavLog("[LCNav] cover present UIKit overFullScreen animated=%@ source=%@",
+                 zoomAnimated ? "yes" : "no",
+                 sourceID.isEmpty ? "none" : sourceID)
+        presenter.present(controller, animated: zoomAnimated)
         return true
     }
-    /// Takes this controller's cover down. The cover's `onDismiss` is what
-    /// reports it gone, whichever way it went — code, edge swipe, or the
-    /// system's own dismissal — so teardown runs exactly once.
+    /// Takes this controller's cover down by code; the
+    /// dismissal completion reports it gone, and the
+    /// system's own dismissal reports through
+    /// `noteSystemDismissed` — teardown runs exactly once.
     func dismiss(_ controller: LCZoomSnapshotViewController, animated: Bool) -> Bool {
         guard cover?.controller === controller else { return false }
-        if animated {
-            cover = nil
+        // State down first (queues the controller for its
+        // report), then UIKit takes the cover down; the
+        // dismissal completion claims the report. An
+        // animated dismissal zooms back into the real icon
+        // through the same preferred transition.
+        cover = nil
+        // A cover that arrived unanimated (card gate, no
+        // icon sworn to at the entrance) still shrinks
+        // back into the real icon where one stands now.
+        if animated, #available(iOS 18.0, *),
+           let sourceID = controller.zoomSourceID,
+           let icon = realIconView(sourceID: sourceID) {
+            controller.preferredTransition = .zoom(sourceView: icon)
+        }
+        if controller.presentingViewController != nil {
+            controller.dismiss(animated: animated) { [weak self] in
+                self?.handleCoverOnDismiss()
+            }
         } else {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { cover = nil }
+            // Never landed in a presenter: no dismissal is
+            // coming, report in the next breath.
+            DispatchQueue.main.async { [weak self] in
+                self?.handleCoverOnDismiss()
+            }
         }
         return true
     }
-    /// SwiftUI's `onDismiss`: a cover is fully gone. Claimed from the
-    /// queue of controllers that left, oldest first — never the cover
-    /// currently up, which a late report used to tear down.
+    /// The system dismissed the cover by the user's hand
+    /// (its zoom dismissal completed): state down and the
+    /// report claimed by identity, in that breath.
+    func noteSystemDismissed(controller: LCZoomSnapshotViewController) {
+        guard cover?.controller === controller else { return }
+        cover = nil
+        handleCoverOnDismiss()
+    }
+    /// A cover is fully gone. Claimed from the queue of
+    /// controllers that left, oldest first — never the
+    /// cover currently up, which a late report used to
+    /// tear down.
     func handleCoverOnDismiss() {
         // Entries already reported by identity (the card
         // gate's own report below) claim nothing here: a
@@ -297,14 +416,6 @@ final class LCZoomCoverState: NSObject, ObservableObject {
     }
 }
 
-/// The guest cover's content: the snapshot controller itself, live window
-/// adopted inside it, edge strips and all.
-struct LCZoomCoverView: UIViewControllerRepresentable {
-    let controller: LCZoomSnapshotViewController
-    func makeUIViewController(context: Context) -> LCZoomSnapshotViewController { controller }
-    func updateUIViewController(_ controller: LCZoomSnapshotViewController, context: Context) {}
-}
-
 @objc(LCZoomSnapshotViewController)
 final class LCZoomSnapshotViewController: UIViewController {
     /// The picture the system scales on the entrance. Exactly
@@ -345,22 +456,22 @@ final class LCZoomSnapshotViewController: UIViewController {
     override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation {
         .fade
     }
-    // The bottom deferral, declared on both channels the
-    // system reads: the SwiftUI cover content
-    // (`HomeScreenPresentation`, `.defersSystemGestures`)
-    // and this controller's own override below, the
+    // The bottom deferral, declared on this controller's
+    // own override below — the presented controller the
+    // system asks, now that presentation is UIKit — the
     // shape LC Advanced Background proved on device
     // (`preferredScreenEdgesDeferringSystemGestures`
     // returning .bottom while a multitask app stands full
     // screen, re-asked through
     // `setNeedsUpdateOfScreenEdgesDeferringSystemGestures`).
-    // Either alone was one swipe deep or unread; together
-    // with the spring-back re-declaration the first swipe
-    // up is this cover's, every time. Only while the
+    // With the spring-back re-declaration (toggle through
+    // `deferralSuspended`) the first swipe up is this
+    // cover's, every time. Only while the
     // bottom swipe switch is on; a guest cover is a
     // maximized guest by construction.
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
-        LCBottomSwipeHome.isEnabled ? .bottom : []
+        LCBottomSwipeHome.isEnabled
+            && !LCZoomCoverState.shared.deferralSuspended ? .bottom : []
     }
 
     /// Ask the system to re-read the deferral, on this
@@ -1443,15 +1554,22 @@ final class LCZoomSnapshotViewController: UIViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        // The card gate's dismissal, reported here by
-        // identity: gone means being dismissed or no
-        // presenter left -- a cover merely covered by
-        // another presentation reports nothing.
-        if isCardGateCover, !dismissalReported,
-           isBeingDismissed || coverAncestor.isBeingDismissed
-            || coverAncestor.presentingViewController == nil {
+        // Gone by the system's hand or the card gate's:
+        // reported here by identity -- gone means being
+        // dismissed or no presenter left, and a cover
+        // merely covered by another presentation reports
+        // nothing. A code dismissal already cleared the
+        // state, so its report here finds nothing standing
+        // and the dismissal completion claims it instead.
+        guard !dismissalReported,
+              isBeingDismissed || coverAncestor.isBeingDismissed
+                || coverAncestor.presentingViewController == nil
+        else { return }
+        if isCardGateCover {
             LCZoomCoverState.shared.noteCardGateDismissed(
                 controller: self, generation: coverGeneration)
+        } else {
+            LCZoomCoverState.shared.noteSystemDismissed(controller: self)
         }
     }
 
@@ -1725,9 +1843,9 @@ final class LCZoomSnapshotViewController: UIViewController {
         mirror.presentationSettled(in: viewIfLoaded?.window)
     }
 
-    /// Closes the same way: clearing the SwiftUI cover item shrinks this
+    /// Closes the same way: UIKit dismissal shrinks this
     /// picture back into the real icon. Dismissal by code reports through
-    /// `completion` alone, run by the cover's onDismiss; `onDismissed` is
+    /// `completion` alone, run at the dismissal's end; `onDismissed` is
     /// the user's hand, and firing both ran the window's teardown twice.
     @objc(dismissZoomAnimated:completion:)
     func dismissZoom(animated: Bool, completion: (() -> Void)?) {
@@ -1748,9 +1866,9 @@ final class LCZoomSnapshotViewController: UIViewController {
         mirror.remove()
         pendingDismissCompletion = completion
         if !LCZoomCoverState.shared.dismiss(self, animated: animated) {
-            // No cover up for this controller (it never landed, or SwiftUI
-            // already took it down): nothing to wait for, and
-            // no onDismiss is coming to report it.
+            // No cover up for this controller (it never landed, or the
+            // system already took it down): nothing to wait for, and
+            // no dismissal report is coming for it.
             let done = pendingDismissCompletion
             pendingDismissCompletion = nil
             dismissalReported = true
@@ -1758,8 +1876,9 @@ final class LCZoomSnapshotViewController: UIViewController {
             done?()
             dismantleAfterDismissal()
         } else if !animated {
-            // An unanimated cover removal may not call onDismiss at all;
-            // if it does, coverDidDismiss finds nothing left to run.
+            // The unanimated dismissal's completion may race
+            // this fallback; coverDidDismiss finds nothing
+            // left to run where the fallback landed first.
             DispatchQueue.main.async { [weak self] in
                 guard let self, let done = self.pendingDismissCompletion else { return }
                 self.pendingDismissCompletion = nil
@@ -1771,7 +1890,7 @@ final class LCZoomSnapshotViewController: UIViewController {
         }
     }
 
-    /// The SwiftUI cover is fully gone, whichever way it went. Exactly one
+    /// The cover is fully gone, whichever way it went. Exactly one
     /// report runs: a code dismissal's completion, or the user's hand.
     func coverDidDismiss() {
         dismissalReported = true
