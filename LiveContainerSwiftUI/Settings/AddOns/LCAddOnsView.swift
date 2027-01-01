@@ -55,9 +55,16 @@ struct LCAddOnsView: View {
     var isReplica = false
     var replicaScrollOffset: CGPoint = .zero
 
-    init(isReplica: Bool = false, replicaScrollOffset: CGPoint = .zero) {
+    init(isReplica: Bool = false, replicaScrollOffset: CGPoint = .zero,
+         preloadedAddOns: [LCAddOn] = [],
+         preloadedPageOwnerIDs: Set<String> = []) {
         self.isReplica = isReplica
         self.replicaScrollOffset = replicaScrollOffset
+        // The replica stands preloaded with the real page's
+        // snapshot: first frame identical, no empty-list
+        // frame for the push to reveal (the down-shift).
+        _addOns = State(initialValue: preloadedAddOns)
+        _pageOwnerIDs = State(initialValue: preloadedPageOwnerIDs)
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -206,12 +213,12 @@ struct LCAddOnsView: View {
             // The master switch over every AddOn page at once.
             LCAddOnPages.postEnabledStateDidChange()
         }
-        .onAppear(perform: reload)
+        .onAppear { if !isReplica { reload() } }
         .onChange(of: scenePhase) { _, phase in
             // An add-on dropped into UIAddOns from Files while this
             // page stood open shows on the return, as official's
             // page reloads.
-            if phase == .active { reload() }
+            if phase == .active && !isReplica { reload() }
         }
         .alert("lc.common.error".loc, isPresented: Binding(
             get: { errorMessage != nil },
@@ -250,6 +257,8 @@ struct LCAddOnsView: View {
             errorMessage = error.localizedDescription
         }
         pageOwnerIDs = Set(LCUITweakHelper.addOnPages().map(\.ownerIdentifier))
+        anchor.snapshotAddOns = addOns
+        anchor.snapshotPageOwnerIDs = pageOwnerIDs
     }
 
     /// One add-on: its name, a chevron into its detail page where it
@@ -399,6 +408,8 @@ struct LCAddOnsView: View {
 final class LCAddOnsAnchor {
     weak var view: UIView?
     weak var scrollView: UIScrollView?
+    var snapshotAddOns: [LCAddOn] = []
+    var snapshotPageOwnerIDs: Set<String> = []
 
     var scrollOffset: CGPoint { scrollView?.contentOffset ?? .zero }
 
@@ -491,9 +502,15 @@ private struct LCAddOnsAnchorView: UIViewRepresentable {
         }
 
         private func standReplicaIfNeeded() {
+            // Only a real (nonzero) offset needs standing, and
+            // only once layout has given the scroll view its
+            // final bounds/content -- standing earlier is the
+            // replica jumping under the push.
             guard !stoodReplica, let offset = replicaScrollOffset,
+                  offset != .zero,
                   let scroll = anchor?.scrollView,
-                  scroll.contentSize.height > 0 else { return }
+                  scroll.bounds.height > 0,
+                  scroll.contentSize.height > scroll.bounds.height else { return }
             stoodReplica = true
             let maxY = max(0, scroll.contentSize.height - scroll.bounds.height
                            + scroll.adjustedContentInset.bottom)
@@ -525,14 +542,24 @@ enum LCAddOnDetailPresenter {
         guard session == nil, let presenter = anchor.presenter else { return }
         let replica = UIHostingController(
             rootView: LCAddOnsView(isReplica: true,
-                                   replicaScrollOffset: anchor.scrollOffset))
+                                   replicaScrollOffset: anchor.scrollOffset,
+                                   preloadedAddOns: anchor.snapshotAddOns,
+                                   preloadedPageOwnerIDs: anchor.snapshotPageOwnerIDs))
         replica.title = "nc.addOns.title".loc
         // The replica is scenery for the transition: the real
         // page under it takes every touch once revealed.
         replica.view.isUserInteractionEnabled = false
         let detail = UIHostingController(
             rootView: LCAddOnDetailView(identifier: identifier))
-        let navigation = UINavigationController(rootViewController: replica)
+        // An empty root under the replica, so the replica
+        // itself stands in push form with a real back
+        // button (titled as Settings, as the real page's
+        // is) instead of root form with none.
+        let pad = UIViewController()
+        pad.title = "lc.tabView.settings".loc
+        pad.view.backgroundColor = .systemBackground
+        let navigation = UINavigationController()
+        navigation.setViewControllers([pad, replica], animated: false)
         navigation.modalPresentationStyle = .fullScreen
         let session = Session(navigation: navigation, replica: replica)
         navigation.delegate = session

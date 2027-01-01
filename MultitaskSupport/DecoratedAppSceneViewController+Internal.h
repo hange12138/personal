@@ -465,7 +465,6 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 @property(nonatomic) BOOL zoomFinishPending;
 /// The open mount's standing-hold generation, released
 /// 0.5s after the finish (see lc_openFullScreen...).
-@property(nonatomic) NSUInteger lc_openHoldGeneration;
 @property(nonatomic) UIGestureRecognizer *topStripGesture;
 @property(nonatomic) NSInteger dragOriginSlot;
 @property(nonatomic) BOOL lightsMenuUp;

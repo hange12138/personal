@@ -2299,20 +2299,14 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // behind a hidden flag this door set.
         self.view.alpha = 0;
     }
-    // Standing hold before the cover rises: adoption's
-    // reparent and the hosting controller's answering
-    // diff land under it; the finish releases it 0.5s
-    // after landing.
-    self.lc_openHoldGeneration = [self lc_takeStandingForegroundHold];
+    // No standing hold on open: the hold mounts only on
+    // the swaps (down-swap, maximize/restore/snap).
     if (![[LCZoomCoverState shared] presentController:vc sourceID:sourceID
                                              animated:animated
                                              cardGate:self.lc_currentZoomFromCard]) {
         // The cover refused (another landed first): tear this down and
         // simply show the window, never strand it adopted and hidden.
         self.zoomSnapshotVC = nil;
-        [self lc_releaseStandingForegroundHold:self.lc_openHoldGeneration
-                                   afterDelay:0];
-        self.lc_openHoldGeneration = 0;
         [self lc_cleanupZoomGoesHome:NO];
         // Cleanup stood the window back on the stage plain; that
         // standing (or its absence) is the settled report.
@@ -2383,9 +2377,6 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // settled report read off the glass as it stands.
         [self lc_restoreSiblingsAfterZoom];
         self.view.alpha = 1;
-        [self lc_releaseStandingForegroundHold:self.lc_openHoldGeneration
-                                   afterDelay:0.5];
-        self.lc_openHoldGeneration = 0;
         [self lc_reportOpenStandingOrFailed:@"zoom presentation gone at its finish"];
         return;
     }
@@ -2415,9 +2406,6 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // downsampled probe until the frame is neither white
     // nor black ground, deadline-forced at 0.5s, standing
     // down whole for a gesture, dismissal or newer cover.
-    [self lc_releaseStandingForegroundHold:self.lc_openHoldGeneration
-                               afterDelay:0.5];
-    self.lc_openHoldGeneration = 0;
     LCZoomPictureSinkWaiter *sinkWaiter =
         [[LCZoomPictureSinkWaiter alloc] init];
     sinkWaiter.owner = self;
@@ -2580,7 +2568,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// is not this hold's to clear). Synchronous breath,
 /// synchronous release: nothing is left standing.
 /// The standing hold's mounts: taken before a move that
-/// earns the guest a background diff (open present, the
+/// earns the guest a background diff (the
 /// down-swap cleanup, a maximize/restore/snap flight),
 /// released by generation a beat after it lands, so the
 /// hosting controller's answering diff -- whenever in
