@@ -13,99 +13,6 @@ static const void *LCPictureWipeBlockedKey = &LCPictureWipeBlockedKey;
 static const void *LCGuestMinimizedSignalKey =
     &LCGuestMinimizedSignalKey;
 
-/// Whether the guest scene is showing a real frame, judged
-/// on a 16x16 downsample of its snapshot: some sampled
-/// pixel plainly dark and some plainly light. A uniform
-/// white or black ground -- the frame not yet arrived, a
-/// decoder's first black -- answers NO; a real interface,
-/// a white page with its text, a dark video with its
-/// picture, answers YES. Defined beside the picture
-/// probes below; the sink waiter is its one caller.
-static BOOL lc_guestFrameLooksReal(UIView *scene);
-
-/// Waits for a real guest frame before the entrance
-/// picture sinks: two display-link frames past the finish
-/// at the least, then the probe above asked every other
-/// frame, and only a frame that looks real lets the
-/// picture sink (through a CATransaction completion, so
-/// the frame has actually been presented under it).
-/// Frames alone proved nothing -- two frames of white
-/// ground composited fine and the sink still exposed it
-/// (the reopen white flash). A 0.5s deadline forces the
-/// sink where no real frame comes (a guest whose first
-/// frame is honestly uniform white or black waits that
-/// long and no longer), and a gesture, dismissal or newer
-/// cover stands it down whole. The link retains this
-/// waiter and the waiter the link; invalidating breaks
-/// the pair either way out.
-@interface LCZoomPictureSinkWaiter : NSObject
-@property(nonatomic, weak) DecoratedAppSceneViewController *owner;
-@property(nonatomic, weak) LCZoomSnapshotViewController *cover;
-@property(nonatomic, strong) CADisplayLink *link;
-@property(nonatomic) NSInteger framesSeen;
-@property(nonatomic) CFTimeInterval startedAt;
-- (void)begin;
-@end
-
-@implementation LCZoomPictureSinkWaiter
-- (void)begin {
-    LCNavLogF(@"[LCTime] sinkWait begin");
-    self.link = [CADisplayLink displayLinkWithTarget:self
-                                            selector:@selector(frame:)];
-    [self.link addToRunLoop:NSRunLoop.mainRunLoop
-                    forMode:NSRunLoopCommonModes];
-}
-- (void)frame:(CADisplayLink *)link {
-    DecoratedAppSceneViewController *owner = self.owner;
-    LCZoomSnapshotViewController *cover = self.cover;
-    if (!owner || !cover || owner.zoomSnapshotVC != cover
-            || owner.zoomInteractionInFlight) {
-        // Stood down whole: a gesture/dismissal/newer cover
-        // owns the picture now -- the interaction hides it,
-        // cleanup or the newer cover's finish answers for
-        // it, and this waiter must not sink under a finger.
-        LCNavLogF(@"[LCNav] sink waiter stood down coverStanding=%@ interaction=%@",
-                  owner && owner.zoomSnapshotVC == cover ? @"yes" : @"no",
-                  owner && owner.zoomInteractionInFlight ? @"yes" : @"no");
-        [link invalidate];
-        self.link = nil;
-        return;
-    }
-    if (self.startedAt == 0) self.startedAt = link.timestamp;
-    self.framesSeen++;
-    BOOL deadline = link.timestamp - self.startedAt >= 0.5;
-    if (self.framesSeen < 2 && !deadline) return;
-    // The real-frame probe, every other frame past the
-    // first two: a snapshot per display frame is work the
-    // entrance does not need, and the deadline bounds the
-    // whole wait either way.
-    if (!deadline && self.framesSeen % 2 == 1) return;
-    if (!deadline && !lc_guestFrameLooksReal(owner.appSceneVC.view)) {
-        LCNavLogF(@"[LCTime] sinkProbe notReal frames=%ld elapsed=%.3f", (long)self.framesSeen, link.timestamp - self.startedAt);
-        return;
-    }
-    LCNavLogF(@"[LCTime] sinkProbe %@ frames=%ld elapsed=%.3f", deadline ? @"deadline" : @"real", (long)self.framesSeen, link.timestamp - self.startedAt);
-    [link invalidate];
-    self.link = nil;
-    if (deadline) {
-        LCNavLogF(@"[LCNav] sink deadline forced after %.2fs frames=%ld",
-                  link.timestamp - self.startedAt, (long)self.framesSeen);
-        [owner lc_sinkCoverPictureAtZoomFinish:cover];
-        return;
-    }
-    LCNavLogF(@"[LCNav] sink real frame after %.2fs frames=%ld",
-              link.timestamp - self.startedAt, (long)self.framesSeen);
-    [CATransaction begin];
-    [CATransaction setCompletionBlock:^{
-        if (owner.zoomSnapshotVC == cover
-                && !owner.zoomInteractionInFlight) {
-            [owner lc_sinkCoverPictureAtZoomFinish:cover];
-        }
-    }];
-    [CATransaction commit];
-}
-@end
-
 @implementation DecoratedAppSceneViewController (Zoom)
 
 #pragma mark - System zoom open / close (full screen)
@@ -668,43 +575,6 @@ static BOOL lc_pictureIsBlank(UIView *picture) {
 /// dark pixel and a plainly light one, both opaque. No
 /// snapshot, no bounds, a probe that will not draw: not
 /// real, and the waiter's deadline answers instead.
-static BOOL lc_guestFrameLooksReal(UIView *scene) {
-    if (!lc_pictureIsUsable(scene) || scene.hidden
-            || scene.alpha < 0.1 || !scene.window) {
-        return NO;
-    }
-    UIView *snapshot = [scene snapshotViewAfterScreenUpdates:NO];
-    if (!lc_pictureIsUsable(snapshot)) return NO;
-    enum { kProbe = 16 };
-    uint8_t pixels[kProbe * kProbe * 4] = {0};
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGContextRef context = CGBitmapContextCreate(
-        pixels, kProbe, kProbe, 8, kProbe * 4, space,
-        kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(space);
-    if (!context) return NO;
-    CGContextScaleCTM(context,
-                      kProbe / snapshot.bounds.size.width,
-                      kProbe / snapshot.bounds.size.height);
-    [snapshot.layer renderInContext:context];
-    CGContextRelease(context);
-    // Distinct dark and light pixels with real contrast
-    // between them: a uniform mid-grey ground is neither
-    // (the old <240/>15 read one grey pixel as both).
-    NSInteger darkest = 255, lightest = 0;
-    NSInteger darkCount = 0, lightCount = 0;
-    for (size_t i = 0; i + 3 < sizeof(pixels); i += 4) {
-        if (pixels[i + 3] < 200) continue;
-        NSInteger luminance = (pixels[i] * 299 + pixels[i + 1] * 587
-                               + pixels[i + 2] * 114) / 1000;
-        darkest = MIN(darkest, luminance);
-        lightest = MAX(lightest, luminance);
-        if (luminance < 80) darkCount++;
-        if (luminance > 180) lightCount++;
-    }
-    return darkCount >= 2 && lightCount >= 2
-        && lightest - darkest >= 120;
-}
 
 /// A copy of a standing picture the cover or a card may own:
 /// the switcher clone itself stays where the card reads it, so
@@ -1482,8 +1352,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     return snapshot;
 }
 
-/// The entrance picture sinks once real frames stand under
-/// it (LCZoomPictureSinkWaiter), or at its deadline.
+/// The entrance picture sinks at the zoom finish.
 - (void)lc_sinkCoverPictureAtZoomFinish:(LCZoomSnapshotViewController *)cover {
     LCNavLogF(@"[LCTime] sinkPicture call coverStanding=%@ interaction=%@ hidden=%@ snapshotHidden=%@ groundUnderLive=%@", self.zoomSnapshotVC == cover && cover ? @"yes" : @"no", self.zoomInteractionInFlight ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no", cover && cover.isSnapshotHidden ? @"yes" : @"no", cover && cover.snapshotIsGroundUnderLive ? @"yes" : @"no");
     if (!cover || self.zoomSnapshotVC != cover
@@ -2413,18 +2282,16 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     [self lc_restoreLiveParts];
     self.view.hidden = NO;
     self.view.alpha = 1;
-    // The entrance picture sinks only once a real guest
-    // frame stands under it (see LCZoomPictureSinkWaiter):
-    // two display-link frames at the least, then the
-    // downsampled probe until the frame is neither white
-    // nor black ground, deadline-forced at 0.5s, standing
-    // down whole for a gesture, dismissal or newer cover.
-    LCZoomPictureSinkWaiter *sinkWaiter =
-        [[LCZoomPictureSinkWaiter alloc] init];
-    sinkWaiter.owner = self;
-    sinkWaiter.cover = vc;
-    LCNavLogF(@"[LCTime] zoomFinish sinkWaiterBegin lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
-    [sinkWaiter begin];
+    // The entrance picture sinks at the finish: the
+    // picture stood the whole entrance while the guest
+    // rendered under it, and no host-side probe can judge
+    // the guest frame -- copying the remote scene in the
+    // host reads black (the card black-picture root), so
+    // the old probe answered notReal every frame and the
+    // sink always waited out its 0.5s deadline, standing
+    // a frozen picture over a live app (the stop-then-
+    // start on every open and swap landing).
+    [self lc_sinkCoverPictureAtZoomFinish:vc];
     // Standing full screen and live again: a guest still wanting
     // landscape (a player left open across a trip home) gets its
     // host turn re-issued -- the cleanup on the way home undid
