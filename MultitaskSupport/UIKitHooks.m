@@ -862,8 +862,7 @@ static BOOL LCSceneSuppressDeactivation(FBScene *scene, NSString *via) {
 /// reopen syncs its frame anyway, and inventing arguments for a
 /// private block is how a hold becomes a crash.
 static NSArray *LCScenePrepareDoor(FBScene *scene, NSString *name, LCSceneDoorKind kind, NSArray *arguments) {
-    BOOL suppressed = (kind == LCSceneDoorActivate && LCSceneSuppressActivation(scene, name))
-        || (kind == LCSceneDoorDeactivate && LCSceneSuppressDeactivation(scene, name));
+    BOOL suppressed = (kind == LCSceneDoorDeactivate && LCSceneSuppressDeactivation(scene, name));
     if(suppressed) {
         id block = nil;
         for(id argument in arguments) {
