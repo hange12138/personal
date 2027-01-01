@@ -439,6 +439,12 @@ struct LCAddOnDetailView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        // The host bar stands whatever the add-on's page does
+        // inside: it carries the back button and the host
+        // stack's interactive pop back to Add-Ons, the first
+        // swipe level, which an add-on hiding the bar would
+        // take with it.
+        .toolbar(.visible, for: .navigationBar)
     }
 
     /// The host's own card over the add-on's settings page: one
@@ -501,14 +507,55 @@ struct LCAddOnDetailView: View {
 
 /// An add-on's own settings page, built by the add-on when opened,
 /// as official's management page presents it.
+///
+/// Where the add-on returns its own navigation controller, the
+/// host enables the system interactive pop on it, so the add-on's
+/// inner pages swipe back one level at a time with the system's
+/// own gesture -- the layered swipe official's host cannot offer,
+/// because there the builder's controller stands alone and the
+/// host stack's gesture would leave the add-on whole. The guard
+/// below refuses the gesture on the add-on's root page, where the
+/// host stack's own pop takes the swipe back to Add-Ons instead.
+/// An add-on that set its own gesture delegate keeps it: the host
+/// only enables the gesture and records that it did, never
+/// replacing the add-on's delegate. A plain controller stands
+/// exactly as official presents it.
 struct LCAddOnSettingsPage: UIViewControllerRepresentable {
     let builder: LCUISettingsPageBuilder
 
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
     func makeUIViewController(context: Context) -> UIViewController {
-        builder()
+        let controller = builder()
+        guard let navigation = controller as? UINavigationController,
+              let pop = navigation.interactivePopGestureRecognizer else {
+            return controller
+        }
+        pop.isEnabled = true
+        if pop.delegate == nil {
+            context.coordinator.navigation = navigation
+            pop.delegate = context.coordinator
+        } else {
+            LCNavLog("addOnSettings pop gesture enabled, add-on delegate kept")
+        }
+        return controller
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        weak var navigation: UINavigationController?
+
+        /// Root page: refuse, so the host stack's pop owns the
+        /// swipe back to Add-Ons. Any deeper page: the add-on's
+        /// own pop, one level, system-driven.
+        func gestureRecognizerShouldBegin(
+            _ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            (navigation?.viewControllers.count ?? 0) > 1
+        }
+    }
 }
 
 /// Importing a picked add-on, whole and off the main thread: a
