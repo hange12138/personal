@@ -304,10 +304,12 @@ final class HomeWallpaperLayer {
 
     /// Settings > Appearance: the wallpaper growing slightly while a
     /// screen zooms out of its icon and settling back on the way home.
-    /// On until turned off; off, the wallpaper does not move at all.
+    /// Off until turned on (the per-frame full-screen sampling it
+    /// adds to every zoom is not the default's to spend); an
+    /// explicit on is respected. Off, the wallpaper does not move.
     nonisolated static let wallpaperZoomKey = "LCWallpaperZoom"
     nonisolated static var wallpaperZoomEnabled: Bool {
-        UserDefaults.standard.object(forKey: wallpaperZoomKey) as? Bool ?? true
+        UserDefaults.standard.object(forKey: wallpaperZoomKey) as? Bool ?? false
     }
 
     private init() {
@@ -559,6 +561,11 @@ final class HomeWallpaperLayer {
         // warmed layer has no animator and nothing to rebuild.
         if moved, desktopBlurAnimator != nil {
             rebuildDesktopBlurAnimator()
+            // Gradual's alpha travel is a layer animation
+            // too: re-register it on the standing
+            // coordinator from the value on the glass, or
+            // the move snaps alpha to its model target.
+            resumeDesktopBlurFadeAfterMove(onGlass: fadeOnGlass)
         } else if moved {
             // Radius style: a move may have had the backdrop
             // remade with the material's fixed filters; the
@@ -594,18 +601,20 @@ final class HomeWallpaperLayer {
     /// (`placeDesktopBlur`'s foreign-host guard), so the follow
     /// cannot carry the ground back mid-open.
     private func followDesktopBlurPlacement() {
+        // No timed follow: the 16/60/200/500ms polling
+        // reparented the effect view mid-zoom whenever the
+        // system moved the root, rebuilding the animator
+        // and resampling the backdrop for a frame each
+        // time. Placement rides events instead -- the
+        // cover transition's alongside and completion
+        // (noteCoverTransition), and this immediate place
+        // at the doors that ask. The blur may follow the
+        // root a beat late and stand sharp briefly; that
+        // is the e304590 shape, accepted then.
         desktopBlurPlacement?.cancel()
-        desktopBlurPlacement = Task { @MainActor in
-            // Cumulative sleeps: placements at 16/60/200/500ms.
-            for delay in [16, 44, 140, 300] {
-                try? await Task.sleep(for: .milliseconds(delay))
-                guard !Task.isCancelled, desktopBlurWanted || desktopBlurWarmed else { return }
-                placeDesktopBlur()
-            }
-            desktopBlurPlacement = nil
-        }
+        desktopBlurPlacement = nil
+        placeDesktopBlur()
     }
-
     /// A placement move took a system-fade / radius blur's
     /// alongside animation with it (a reparent removes the
     /// layer animations; the model already stands at the
@@ -642,7 +651,6 @@ final class HomeWallpaperLayer {
             }
             return
         }
-        guard Self.desktopBlurSystemFade else { return }
         if let onGlass { desktopBlurView.alpha = onGlass }
         let registered = coordinator.animate(alongsideTransition: { [weak self] _ in
             self?.desktopBlurView.alpha = target
@@ -708,8 +716,17 @@ final class HomeWallpaperLayer {
         coverNoteGeneration += 1
         let note = coverNoteGeneration
         placeDesktopBlur()
-        followDesktopBlurPlacement()
         let resolved = resolveCoverCoordinator(coordinator, cover: cover)
+        // Placement by event, e304590's shape: alongside
+        // the transition and once on completion, the two
+        // moments the system changes the root's hands.
+        if let resolved, resolved.isAnimated {
+            _ = resolved.animate(alongsideTransition: { [weak self] _ in
+                UIView.performWithoutAnimation { self?.placeDesktopBlur() }
+            }, completion: { [weak self] _ in
+                self?.placeDesktopBlur()
+            })
+        }
         if let resolved, resolved.isAnimated {
             driveDesktopBlurFade(opening: true, coordinator: resolved)
             driveScreenZoom(opening: true, coordinator: resolved)
@@ -897,13 +914,16 @@ final class HomeWallpaperLayer {
     /// clear -- wanted stands through both (it is the cover's
     /// blur), so the direction alone decides the target; the
     /// switch off, or nothing wanted, stands no layer at all.
-    /// The gradual style never comes here.
+    /// Gradual comes here too: its material stands at the
+    /// held fraction and only alpha travels alongside --
+    /// the display link that walked fractionComplete every
+    /// frame of the zoom, sampling the scaling desktop on
+    /// our own clock, is gone from this path.
     private func driveDesktopBlurFade(
         opening: Bool,
         coordinator: UIViewControllerTransitionCoordinator?
     ) {
         guard !Self.isLowPower, Self.zoomBlurEnabled,
-              Self.desktopBlurSystemFade || desktopBlurRadiusActive,
               desktopBlurWanted,
               desktopBlurView.superview != nil,
               let coordinator, coordinator.isAnimated else { return }
@@ -958,7 +978,16 @@ final class HomeWallpaperLayer {
             if !registered { renderDesktopBlur() }
             return
         }
-        if desktopBlurView.effect == nil {
+        if !Self.desktopBlurSystemFade {
+            // Gradual: held-fraction material, alpha driven
+            // alongside below. Any link travel standing is
+            // taken over whole by the coordinator.
+            desktopBlurTravel = nil
+            stopBlurLinkIfIdle()
+            if desktopBlurAnimator == nil { rebuildDesktopBlurAnimator() }
+            desktopBlurAnimator?.fractionComplete = Self.desktopBlurHeldFraction
+            if opening { desktopBlurFraction = Self.desktopBlurHeldFraction }
+        } else if desktopBlurView.effect == nil {
             desktopBlurView.effect = UIBlurEffect(style: .systemUltraThinMaterial)
         }
         let target: CGFloat = opening ? 1 : 0
@@ -1141,12 +1170,18 @@ final class HomeWallpaperLayer {
             }
             return
         }
-        if desktopBlurView.alpha != 1 { desktopBlurView.alpha = 1 }
+        // Gradual: the material stands at the held fraction
+        // and the share travels as alpha (alongside on a
+        // cover, a plain system animation at other doors,
+        // the finger's share on a scrub) -- no link walks
+        // fractionComplete per frame any more.
+        desktopBlurView.alpha = desktopBlurCoverArmed ? 0
+            : min(desktopBlurFraction / Self.desktopBlurHeldFraction, 1)
         if desktopBlurFraction > 0 || desktopBlurTravel != nil {
             if desktopBlurAnimator == nil { rebuildDesktopBlurAnimator() }
             if let animator = desktopBlurAnimator,
-               abs(animator.fractionComplete - desktopBlurFraction) > 0.0001 {
-                animator.fractionComplete = desktopBlurFraction
+               abs(animator.fractionComplete - Self.desktopBlurHeldFraction) > 0.0001 {
+                animator.fractionComplete = Self.desktopBlurHeldFraction
             }
         }
     }
@@ -1578,7 +1613,6 @@ final class HomeWallpaperLayer {
         if Self.desktopBlurSystemFade || desktopBlurRadiusActive {
             renderDesktopBlur(); return
         }
-        if desktopBlurView.alpha != 1 { desktopBlurView.alpha = 1 }
         desktopBlurAnimator?.stopAnimation(true)
         desktopBlurAnimator = nil
         desktopBlurView.effect = nil
@@ -1588,7 +1622,7 @@ final class HomeWallpaperLayer {
         }
         animator.pausesOnCompletion = true
         animator.pauseAnimation()
-        animator.fractionComplete = desktopBlurFraction
+        animator.fractionComplete = Self.desktopBlurHeldFraction
         desktopBlurAnimator = animator
     }
 
@@ -1632,26 +1666,45 @@ final class HomeWallpaperLayer {
             travelDesktopBlurRadius(to: target, duration: duration)
             return
         }
-        if desktopBlurView.alpha != 1 { desktopBlurView.alpha = 1 }
-        let distance = abs(target - desktopBlurFraction)
-        guard distance > 0.001 else {
-            desktopBlurTravel = nil
-            if target == 0 {
-                clearDesktopBlur()
-            } else {
-                desktopBlurFraction = target
-                if desktopBlurAnimator == nil { rebuildDesktopBlurAnimator() }
-                desktopBlurAnimator?.fractionComplete = target
-                syncFolderBlurWithDesktopBlur()
-            }
-            stopBlurLinkIfIdle()
+        // Gradual travel at a door with no transition to
+        // ride: held-fraction material, alpha on a plain
+        // system animation -- the same shape as the fade
+        // travel, no display link writing fractionComplete
+        // per frame. The fraction is the target share from
+        // this breath, as the fade's is.
+        desktopBlurCoverArmed = false
+        desktopBlurTravel = nil
+        stopBlurLinkIfIdle()
+        desktopBlurFadeGeneration += 1
+        let generation = desktopBlurFadeGeneration
+        let from: CGFloat = desktopBlurView.layer.presentation()
+            .map { CGFloat($0.opacity) } ?? desktopBlurView.alpha
+        desktopBlurFraction = target
+        if folderBlurShown {
+            travelFolderBlur(
+                to: min(max(Self.desktopBlurHeldFraction - target, 0),
+                        Self.desktopBlurHeldFraction),
+                duration: duration)
+        }
+        guard target > 0 || desktopBlurView.superview != nil else {
+            clearDesktopBlur()
             return
         }
-        let scaled = max(duration * Double(distance / Self.desktopBlurHeldFraction), 0.08)
-        desktopBlurTravel = (desktopBlurFraction, target, CACurrentMediaTime(), scaled)
-        blurLastTick = nil
-        if desktopBlurAnimator == nil { rebuildDesktopBlurAnimator() }
-        ensureBlurLink()
+        if target > 0, desktopBlurAnimator == nil {
+            rebuildDesktopBlurAnimator()
+        }
+        desktopBlurAnimator?.fractionComplete = Self.desktopBlurHeldFraction
+        desktopBlurView.alpha = from
+        UIView.animate(withDuration: max(duration, 0.08), delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction,
+                                 .curveEaseInOut]) { [weak self] in
+            self?.desktopBlurView.alpha =
+                target > 0 ? min(target / Self.desktopBlurHeldFraction, 1) : 0
+        } completion: { [weak self] _ in
+            guard let self, generation == desktopBlurFadeGeneration,
+                  target == 0, !desktopBlurWanted else { return }
+            clearDesktopBlur()
+        }
     }
 
     /// The radius travel, at the doors with no transition to
@@ -2129,8 +2182,7 @@ final class HomeWallpaperLayer {
         // A folder standing, or a blur already standing for
         // the pause or the cards, is left exactly as it is,
         // as `setDesktopBlur` leaves both.
-        guard Self.desktopBlurSystemFade || desktopBlurRadiusActive,
-              !desktopBlurWanted, !folderBlurShown,
+        guard !desktopBlurWanted, !folderBlurShown,
               !desktopBlurPinned, desktopBlurForeignHost == nil,
               !Self.isLowPower else {
             setDesktopBlur(true, duration: 0.38)

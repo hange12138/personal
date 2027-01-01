@@ -1641,18 +1641,18 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// where the guest still drew square ones. Every state change
 /// -- snap, restore, maximize either way, drag out of a half,
 /// swap, promote -- passes through here, inside its animation
-/// where it has one, and the radius is written direct there,
-/// as #97 wrote it: maximized 0, small the window radius, in
-/// the same breath as the frame. A separate CABasicAnimation
-/// interpolating the host layer's radius was a third clock
-/// beside the travel -- re-added whole by every layout or
-/// settings pass that re-asked this mid-flight, restarting
-/// the corners while the frame travelled on -- and the
-/// display-radius flight endpoint it travelled to only had
-/// to snap square at the landing. Direct, the maximized
-/// corners stand square the whole way and the landing writes
-/// nothing; the small radius stands from the first frame of
-/// the shrink, as it did in #97.
+/// where it has one. In flight the maximized end is the
+/// display's own radius, never square: growing, 28 -> 0
+/// against a frame still short of the glass stood four
+/// points out against the desktop the whole way, and
+/// shrinking started square at full size. A cornerRadius
+/// written inside a UIView block is not interpolated by
+/// UIKit, so one CABasicAnimation per layer interpolates
+/// it on the frame's own clock and curve (6410aab's shape),
+/// guarded so a layout pass re-asking mid-flight never
+/// re-adds the same travel. At rest maximized writes 0 --
+/// square to the glass, which rounds it itself -- and the
+/// small window stands at its 28.
 - (void)updateWindowCornerMask {
     CACornerMask all = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
     CACornerMask maskedCorners;
@@ -1672,7 +1672,28 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
                 : (kCALayerMinXMinYCorner | kCALayerMinXMaxYCorner);
         }
     }
-    CGFloat radius = self.isMaximized ? 0 : LCWindowCornerRadius;
+    CGFloat radius = self.isWindowFrameTransitioning
+        ? (self.isMaximized ? LCMaximizedCornerRadius() : LCWindowCornerRadius)
+        : (self.isMaximized ? 0 : LCWindowCornerRadius);
+    // Where the corners stand on the glass right now, read
+    // before any model write below: after the write the
+    // presentation layer reads the target whole and an
+    // explicit animation from there interpolates nothing.
+    NSArray<CALayer *> *cornerLayers = nil;
+    NSMutableArray<NSNumber *> *cornerFrom = nil;
+    if (self.isWindowFrameTransitioning) {
+        cornerLayers = @[self.view.layer,
+                         self.appSceneVC.view.layer,
+                         self.appSceneVC.contentView.layer ?: [NSNull null]];
+        cornerFrom = [NSMutableArray array];
+        for (id layer in cornerLayers) {
+            [cornerFrom addObject:@([layer isKindOfClass:CALayer.class]
+                ? (((CALayer *)layer).presentationLayer
+                       ? ((CALayer *)layer).presentationLayer.cornerRadius
+                       : ((CALayer *)layer).cornerRadius)
+                : radius)];
+        }
+    }
     // Standing whole outside a transition: every layout,
     // settings diff and divider move re-asked this, and
     // each ask allocated the layer walk, re-read the
@@ -1740,6 +1761,31 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
                                   maskedCorners:maskedCorners
                             layerCornerRadius:radius
                                    pushToScene:!deferGuestRadii];
+    if (self.isWindowFrameTransitioning) {
+        for (NSUInteger i = 0; i < cornerLayers.count; i++) {
+            id layerObject = cornerLayers[i];
+            if (![layerObject isKindOfClass:CALayer.class]) continue;
+            CALayer *layer = layerObject;
+            CGFloat from = cornerFrom[i].doubleValue;
+            if (fabs(from - radius) < 0.01) continue;
+            // A layout/settings pass re-asking mid-flight
+            // must not restart the corners: the same travel
+            // already standing is left whole.
+            CABasicAnimation *standing = (CABasicAnimation *)
+                [layer animationForKey:@"lcWindowCornerRadius"];
+            if (standing && fabs([standing.toValue doubleValue] - radius) < 0.01) {
+                continue;
+            }
+            CABasicAnimation *corner =
+                [CABasicAnimation animationWithKeyPath:@"cornerRadius"];
+            corner.fromValue = @(from);
+            corner.toValue = @(radius);
+            corner.duration = LCWindowTransitionDuration;
+            corner.timingFunction =
+                [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+            [layer addAnimation:corner forKey:@"lcWindowCornerRadius"];
+        }
+    }
 }
 
 // Stolen from UIKitester

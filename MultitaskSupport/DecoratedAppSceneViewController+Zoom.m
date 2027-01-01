@@ -2081,7 +2081,19 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
                       ? @"yes" : @"no");
         [strongSelf lc_adoptIntoZoomPresentation];
         strongSelf.view.hidden = NO;
-        strongSelf.view.alpha = 1;
+        // Adoption downgrade, non-liveSwap entrances with a
+        // picture standing: the live window stays alpha 0
+        // under the picture until the zoom finish, so the
+        // entrance scales one full-screen layer (the still)
+        // instead of still + live remote layer + capsule
+        // glass together -- the second-open stutter. The
+        // guest still renders into its layer; only the
+        // compositing waits. No picture standing, the live
+        // window is the screen and stands whole at once, as
+        // a live swap does. The finish restores alpha 1
+        // under the picture and sinks it two frames on.
+        strongSelf.view.alpha =
+            (!weakVC.entranceWasLiveSwap && !weakVC.isSnapshotHidden) ? 0 : 1;
         [weakVC keepLiveWindowUnderSnapshot:strongSelf.view];
     };
     // No still-did-hide report to answer: the finish sinks
@@ -2267,9 +2279,27 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     [self lc_restoreLiveParts];
     self.view.hidden = NO;
     self.view.alpha = 1;
-    // The entrance picture sinks here, directly: no ack
-    // waited on, no frame probed.
-    [self lc_sinkCoverPictureAtZoomFinish:vc];
+    // The entrance picture sinks once the live window's
+    // first composited frame stands under it. There is no
+    // guest frame-ack to wait on (the picture probe reads
+    // alpha only, and a black copy passes it), so the sink
+    // waits two runloops past the alpha restore -- the
+    // guest rendered through the whole entrance under
+    // alpha 0, and two frames composite that frame under
+    // the picture before it goes. Sinking in this same
+    // breath showed the opaque ground for a frame: the
+    // white flash on reopen. A gesture, dismissal or newer
+    // cover in between stands the sink down whole.
+    __weak typeof(self) weakFinishSelf = self;
+    __weak LCZoomSnapshotViewController *weakFinishVC = vc;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) strongSelf = weakFinishSelf;
+            if (!strongSelf || strongSelf.zoomSnapshotVC != weakFinishVC
+                    || strongSelf.zoomInteractionInFlight) return;
+            [strongSelf lc_sinkCoverPictureAtZoomFinish:weakFinishVC];
+        });
+    });
     // Standing full screen and live again: a guest still wanting
     // landscape (a player left open across a trip home) gets its
     // host turn re-issued -- the cleanup on the way home undid
