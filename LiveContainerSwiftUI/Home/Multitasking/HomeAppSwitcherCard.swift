@@ -40,31 +40,31 @@
 //  and picture in picture included, rather than a second way back on stage
 //  that could drift from it.
 //
-//  What a card shows is a still picture by default, as iOS's
-//  own switcher shows snapshots, and there is one standing
-//  picture per window, the window's own
-//  (DecoratedAppSceneViewController lc_takeSwitcherPicture):
-//  a hidden guest's card -- from the desktop door and the
-//  app-edge door alike, where no picture was handed in --
-//  reads a copy of that one still, captured at the leaving
-//  decision and never overwritten by a later capture. A
-//  guest still on stage in a small or split window is
-//  pictured fresh, directly from its scene view, and that
-//  snapshot stands in this card only: taken and used in
-//  the same breath, stored nowhere, so no second card-side
-//  copy can go stale, keep a wrong shape, or stand black
-//  over the standing still it was never invalidated
-//  against. That second storage was the desktop door's
-//  black card where the app-edge door, handed its picture
-//  whole, showed the interface.
-//  Settings > Appearance can
-//  instead ask for a live picture: a private _UIPortalView
-//  mirroring the guest's hosting view into the card, scaled
-//  by transform alone so the app itself is never resized.
-//  Where the private class is missing or the mirror cannot
-//  be stood, that card falls back to its still whole.
-//  Built-in pages and a terminated guest's kept card have
-//  no live guest to mirror and always stand their still.
+//  What a running guest's card shows is the live guest
+//  itself, mirrored: the guest is true background, its
+//  process and scene standing whole behind the hidden
+//  shell, so a private _UIPortalView mirrors its hosting
+//  view into the card, scaled by transform alone so the
+//  app itself is never resized -- one live card, read
+//  the same from the desktop door and the app-edge door
+//  alike. The still picture this replaced is still kept
+//  per window (DecoratedAppSceneViewController
+//  lc_takeSwitcherPicture, captured at the leaving
+//  decision) for the zoom cover, the shrink shield and
+//  the wipe, and a card falls back to a copy of it whole
+//  where the private class is missing or the mirror
+//  cannot be stood -- but a copy of a remote scene's
+//  snapshot re-renders black, which was the black card
+//  at both doors, so the copy is the fallback now, never
+//  the face a running guest is asked for first. A guest
+//  still on stage in a small or split window whose
+//  mirror cannot be stood is pictured fresh, directly
+//  from its scene view, that snapshot standing in this
+//  card only, stored nowhere. Settings > Appearance can
+//  still ask for the still picture instead; live is the
+//  default a card is raised with. Built-in pages and a
+//  terminated guest's kept card have no live guest to
+//  mirror and always stand their still.
 //  Where memory has no picture -- shed, or never captured
 //  -- the card stands its plain ground, and no icon stands
 //  in the card's middle where no still exists. Pictures
@@ -145,14 +145,18 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
     static let headerGap: CGFloat = 10
 
     /// What a guest card's face shows, from Settings >
-    /// Appearance: "still", the standing picture it has
-    /// always shown, or "live", a portal mirroring the
-    /// guest's hosting view. Still until changed; read
-    /// when a card's face is stood, so changing it takes
-    /// effect the next time the cards open.
+    /// Appearance: "live", a portal mirroring the guest's
+    /// hosting view, or "still", the standing picture.
+    /// Live until changed: the guest is true background
+    /// and stands whole to be mirrored, while a copy of
+    /// its standing still re-renders black -- the still
+    /// default was the black card, so only an explicit
+    /// "still" asks for it now. Read when a card's face
+    /// is stood, so changing it takes effect the next
+    /// time the cards open.
     static let pictureStyleKey = "LCCardPicture"
     static var wantsLivePicture: Bool {
-        UserDefaults.standard.string(forKey: pictureStyleKey) == "live"
+        UserDefaults.standard.string(forKey: pictureStyleKey) != "still"
     }
 
     /// A live mirror of `source` -- the guest's hosting
@@ -682,27 +686,35 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         iconView.image = icon
         iconView.backgroundColor = icon == nil ? UIColor.white.withAlphaComponent(0.22) : .clear
 
-        // The handed-in picture first, whole: it is a copy
-        // of the cover's own, the very picture the hand was
-        // holding at the pause, and nothing re-pictures over
-        // it -- no fresh capture of a scene hidden under
-        // that cover (the trip that came back black), no
-        // portal mirror of a guest the cover still owns.
-        // Only where none was handed in does the card go
-        // looking: live first where Settings asks for it, a
-        // portal mirroring the guest's hosting view, and
-        // where the mirror cannot be stood the still below
-        // stands exactly as it always has. Built-in and
-        // terminated cards never reach the portal: no live
-        // guest stands behind them.
+        // A running guest's card is the live guest mirrored,
+        // first, over even the handed-in picture: that
+        // picture is a copy of the cover's standing still,
+        // and a copy of a remote scene's snapshot
+        // re-renders black -- handed in whole it was the
+        // app-edge door's black card, exactly as the copy
+        // read at the desktop door was that door's. The
+        // portal mirrors the same hosting view at the same
+        // bounds the copy was taken from, the video paused
+        // at the leaving decision, so the front card
+        // shrinking off the held geometry shows the same
+        // frame the hand was holding, live instead of
+        // copied; the entrance's geometry is the card's
+        // transform either way. Where the mirror cannot be
+        // stood, the handed-in picture stands as it always
+        // has, and where none was handed in the card goes
+        // looking below. Built-in and terminated cards
+        // never reach the portal: no live guest stands
+        // behind them.
         //
-        // Otherwise fresh first: a guest on stage in a
-        // small or split window is pictured directly from
-        // its scene view and the snapshot itself stands in
-        // this card, stored nowhere. Hidden or maximized,
-        // the guest is not pictured again: a copy of the
-        // window's one standing still answers, the same
-        // picture both doors read.
+        // The still road, where Settings asks for it or
+        // the mirror failed with nothing handed in: fresh
+        // first, a guest on stage in a small or split
+        // window pictured directly from its scene view,
+        // the snapshot itself standing in this card, stored
+        // nowhere. Hidden or maximized, the guest is not
+        // pictured again: a copy of the window's one
+        // standing still answers, the same picture both
+        // doors read.
         // A built-in's is the image it was noted with, at
         // that image's own size, so the layout below stands
         // it whole inside the card by transform like any
@@ -711,7 +723,7 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         var picture: UIView? = entry.injectedPicture
         if picture != nil { pictureSource = "injected" }
         switch entry.kind {
-        case .guest(_, let decorated) where picture == nil:
+        case .guest(_, let decorated):
             if Self.wantsLivePicture,
                let sceneVC = decorated.appSceneVC,
                let source = sceneVC.contentView,
@@ -719,12 +731,14 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
                 picture = portal
                 liveSourceView = source
                 pictureSource = "portal"
-            } else if let fresh = Self.freshScenePicture(decorated) {
-                picture = fresh
-                pictureSource = "fresh"
-            } else {
-                picture = decorated.lc_takeSwitcherPicture()
-                if picture != nil { pictureSource = "standing-copy" }
+            } else if picture == nil {
+                if let fresh = Self.freshScenePicture(decorated) {
+                    picture = fresh
+                    pictureSource = "fresh"
+                } else {
+                    picture = decorated.lc_takeSwitcherPicture()
+                    if picture != nil { pictureSource = "standing-copy" }
+                }
             }
         case .terminated(let guest):
             // The record's still, lent to this card: teardown
@@ -742,8 +756,6 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
                 picture = imageView
             }
         default:
-            // A guest with a handed-in picture: it stands
-            // as handed in, nothing looked for over it.
             break
         }
         if let picture {

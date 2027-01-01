@@ -16,7 +16,7 @@ import UIKit
 /// its gate first — synchronously, inside the hit test — and declining means
 /// the touch falls through to the scene below untouched, so the guest's own
 /// interactive pop runs exactly as if the strip were not there. The bottom
-/// strip, where the bottom swipe is on (see
+/// strip, where the experimental bottom swipe is on (see
 /// `LCBottomSwipeHome`), claims like the right: it stands in the bottom
 /// rim, under where a tab bar's buttons sit, so a tap on the bar itself
 /// never lands on it -- only a finger starting in the rim itself is its,

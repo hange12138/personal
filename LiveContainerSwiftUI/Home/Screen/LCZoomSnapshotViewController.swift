@@ -1039,22 +1039,11 @@ final class LCZoomSnapshotViewController: UIViewController {
         // this ground alone is what the zoom scales -- not a
         // launch picture of ours, never a clear frame the
         // desktop shows through, never black. A live swap
-        // is the exception: the live window already stands
-        // full screen under where this cover rises, and an
-        // opaque ground entering the window ahead of the
-        // adoption was one full-screen solid frame -- the
-        // maximize flash. Its ground stands clear until
-        // the adoption lands the live window inside, and
-        // `keepLiveWindowUnderSnapshot` restores the opaque
-        // ground in that same breath, so a dismissal never
-        // shrinks over a clear frame either.
-        if entranceWasLiveSwap {
-            view.backgroundColor = .clear
-            view.isOpaque = false
-        } else {
-            view.backgroundColor = .systemBackground
-            view.isOpaque = true
-        }
+        // carries no picture and the same ground, covered in
+        // the breath the cover reaches a window by the live
+        // window adopted over it.
+        view.backgroundColor = .systemBackground
+        view.isOpaque = true
         if let snapshot { install(snapshot) }
         let probe = WindowProbeView(frame: .zero)
         probe.isUserInteractionEnabled = false
@@ -1194,15 +1183,6 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// the moment it arrives.
     @objc func keepLiveWindowUnderSnapshot(_ live: UIView) {
         guard isViewLoaded, live.superview === view else { return }
-        // The live window stands inside now: the opaque
-        // ground a live swap deferred stands restored
-        // under it, so every later frame -- a dismissal
-        // shrink included -- has the official ground and
-        // never a clear one.
-        if view.backgroundColor != .systemBackground {
-            view.backgroundColor = .systemBackground
-        }
-        if !view.isOpaque { view.isOpaque = true }
         if let snapshot, snapshot.superview === view, !snapshot.isHidden {
             view.insertSubview(live, belowSubview: snapshot)
         } else {
@@ -1227,20 +1207,14 @@ final class LCZoomSnapshotViewController: UIViewController {
             snapshot = nil
             snapshotIsLaunchScreen = false
             snapshotIsGroundUnderLive = false
-            // The ground never changes once the live window
-            // stands inside: opaque systemBackground under
-            // picture, live window and nothing alike, so no
-            // flip lands at a landing or a dismissal.
-            if isViewLoaded {
-                view.backgroundColor = .systemBackground
-                view.isOpaque = true
-            }
+            // The ground never changes: opaque
+            // systemBackground under picture, live window
+            // and nothing alike, so no flip lands at a
+            // landing or a dismissal.
+            if isViewLoaded { view.backgroundColor = .systemBackground }
             return
         }
-        if isViewLoaded {
-            view.backgroundColor = .systemBackground
-            view.isOpaque = true
-        }
+        if isViewLoaded { view.backgroundColor = .systemBackground }
         snapshotIsLaunchScreen = isLaunchScreen
         guard picture !== snapshot else {
             if isViewLoaded { install(picture) }
@@ -1308,7 +1282,7 @@ final class LCZoomSnapshotViewController: UIViewController {
         mirror.sensorViews { [weak self] in self?.leftEdgeShouldClaim?() ?? false }
     }
 
-    /// The bottom sensor, asked after
+    /// The experimental bottom sensor, asked after
     /// `edgeSensorViews` (which is where it is made, switch
     /// permitting): nil where the switch is off, and the
     /// window then places nothing and stands as it always

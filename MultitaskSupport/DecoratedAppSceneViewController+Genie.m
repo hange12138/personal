@@ -745,19 +745,21 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     // The quick bar off: back out of the icon the same way
     // it went in, the live window itself on the genie's
     // reverse trip -- no picture kept, none needed. The
-    // capsule does not ride the deforming window: held at
-    // alpha 0 for the trip, it fades in whole at the
-    // landing below, resident glass unstretched. The
+    // capsule rides the window whole, alpha 1 from the
+    // first frame, as it stood when the window shrank
+    // away: a hold here left it fading in after the
+    // landing, a beat behind the window it belongs to.
+    // Any hold a superseded trip left is released whole
+    // before the flight, never animated after it. The
     // quick bar on keeps the live window growing out of
-    // the bar's icon below, which
-    // needs no picture either.
+    // the bar's icon below, which needs no picture either.
     if (!self.isMaximized && !self.isStashed
             && !CGRectIsEmpty(self.view.frame)
             && ![MultitaskDockManager shared].isQuickBarEnabled) {
         CGRect windowRect = self.view.frame;
         self.lc_genieFlightRect = windowRect;
         self.lc_genieRestoring = YES;
-        [self lc_holdLightsForFlight];
+        [self lc_releaseLightsAfterFlightAnimated:NO];
         self.view.alpha = 1;
         self.view.hidden = NO;
         __weak typeof(self) weakSelf = self;
@@ -793,9 +795,8 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             strongSelf.view.alpha = 1;
             strongSelf.view.frame = windowRect;
             strongSelf.view.hidden = NO;
-            // Landed whole: the capsule fades in over the
-            // settled window, the one alpha moving.
-            [strongSelf lc_releaseLightsAfterFlightAnimated:YES];
+            // Landed whole, capsule already standing whole
+            // on it: nothing held, nothing to release.
             [strongSelf lc_reportOpenStandingOrFailed:@"genie restore landed"];
             [strongSelf refreshSplitDivider];
             [[MultitaskDockManager shared] updateStatusBarFix];
@@ -832,13 +833,12 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     CGFloat scale = [self scaleIntoRect:icon];
     self.view.transform = CGAffineTransformMakeScale(scale, scale);
     self.view.alpha = 0;
-    // A small window flying back: the capsule stands
-    // clear of the scaling window at alpha 0 and fades
-    // in at the landing, as on the genie trip. Full
-    // screen and stashed grows keep theirs whole.
-    if (!self.isMaximized && !self.isStashed) {
-        [self lc_holdLightsForFlight];
-    }
+    // The capsule rides the growing window whole, alpha 1
+    // from the first frame, as on the genie restore: a
+    // hold here left it fading in after the landing. Any
+    // hold a superseded trip left is released whole
+    // before the flight, never animated after it.
+    [self lc_releaseLightsAfterFlightAnimated:NO];
     self.view.hidden = NO;
     // One keyframe animation owns the whole trip --
     // centre and transform over its full length, alpha
@@ -864,9 +864,8 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // settles by, reported like the fade above -- and
         // only where it landed, for the same reason. Cut
         // short, whatever superseded the trip owns the
-        // capsule hold and the report alike.
+        // report. The capsule rode whole; nothing held.
         if (!finished) return;
-        [weakSelf lc_releaseLightsAfterFlightAnimated:YES];
         [weakSelf lc_reportOpenStandingOrFailed:@"plain restore grow landed"];
     }];
 }
@@ -1157,21 +1156,19 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 // frame). The menu's 小窗 always lands on the small window
 // (`restoreSmallWindow`, the same mechanism).
 //
-// One clock either way: the capsule shows the whole trip,
-// expanded growing and the small dots shrinking -- the
-// forms both doors have always landed in -- and its
-// expand/collapse is written inside the one animation
-// block, so it morphs on the window's clock instead of
-// snapping whole before the frame moves (the switch
-// flash). Inside that block the frame, border, handle,
-// corners, the guest's one settings push and the
-// capsule's morph all write together. No inner animation
-// re-writes the frame on a second clock, no landing
-// spring moves the capsule after the window has landed,
-// and the guest is told its new size inside that same
-// block. The zoom cover goes up in the landing
-// completion when growing, so the first edge swipe after
-// maximizing is already the zoom return, never a touch
+// One clock either way: the capsule's state is decided before
+// the travel -- expanded growing, as an opening stands; the
+// small dots shrinking, the state both shrink doors have
+// always landed in, until a tap on the dots expands it or a
+// touch elsewhere is what shrinks it -- and inside the one
+// animation block the frame, border, handle, corners, the
+// guest's one settings push and the capsule's translation
+// all write together. No inner animation re-writes the frame
+// on a second clock, no landing spring moves the capsule
+// after the window has landed, and the guest is told its new
+// size inside that same block. The zoom cover goes up in the
+// landing completion when growing, so the first edge swipe
+// after maximizing is already the zoom return, never a touch
 // spent arming a cover. Shrinking dismisses the cover first
 // and animates the live window on the stage.
 - (void)maximizeWindow {
@@ -1202,10 +1199,11 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // (Restoring a promoted partner clears the marker
         // before calling this, so that path is unaffected.)
         self.splitLinkagePartnerUUID = nil;
-        // The collapse is written inside the travel below,
-        // morphing on its clock to the dots both shrink
-        // doors land in -- not snapped shut here, at the
-        // maximized place, before anything travels.
+        // The dots, decided here at the maximized place
+        // before anything travels: the capsule then only
+        // translates inside the travel, at the size it
+        // lands, with no spring after the landing.
+        [self setLightsExpanded:NO animated:NO];
         self.isMaximized = NO;
         CGRect newFrame = self.snapSlot != 0
             ? [self snapFrameForSlot:self.snapSlot]
@@ -1233,10 +1231,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
                 [weakSelf applyWindowedInsetsToSettings:settings];
             }];
-            // The collapse writes inside this block, so the
-            // capsule morphs to the dots on the travel's own
-            // clock instead of snapping shut before it.
-            [self setLightsExpanded:NO animated:NO];
             [self.view layoutIfNeeded];
             [self layoutTrafficLightsAnimated:NO];
         } completion:^(BOOL finished) {
@@ -1278,15 +1272,18 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             self.frameBeforeSnap = self.view.frame;
             [self updateOriginalFrame];
         }
-        // The expand is written inside the travel below,
-        // morphing on its clock to the expanded capsule a
-        // maximized window stands with -- not snapped whole
-        // here, at the small place, before anything travels.
-        // A shrink still in flight is superseded in this
-        // same breath -- its flag comes down so the travel
-        // is not read as mid-flight state, and its
-        // completion is generation-guarded below.
+        // Expanded, decided here at the small place before
+        // anything travels, as an opening stands: a capsule
+        // that stood as dots is whole before the frame
+        // moves and only translates inside the travel, with
+        // no spring after the landing. A touch elsewhere
+        // shrinks it to the dots. A shrink still in flight
+        // is superseded in this same breath -- its flag
+        // comes down so the expand is not refused as a
+        // mid-travel state change, and its completion is
+        // generation-guarded below.
         self.isWindowFrameTransitioning = NO;
+        [self setLightsExpanded:YES animated:NO];
         self.isMaximized = YES;
         CGRect hostBounds = self.view.superview ? self.view.superview.bounds : CGRectZero;
         CGRect newFrame = CGRectIsEmpty(hostBounds) ? self.view.window.frame : hostBounds;
@@ -1312,10 +1309,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
                 [weakSelf updateMaximizedFrameWithSettings:settings];
             }];
-            // Expand inside this block: the capsule morphs
-            // whole on the frame's clock and lands expanded,
-            // standing full screen as it always has.
-            [self setLightsExpanded:YES animated:NO];
             [self.view layoutIfNeeded];
             [self layoutTrafficLightsAnimated:NO];
         } completion:^(BOOL finished) {

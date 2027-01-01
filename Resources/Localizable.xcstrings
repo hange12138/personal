@@ -34125,25 +34125,25 @@
       }
     },
     "nc.settings.appearance.bottomSwipeHome": {
-      "comment": "Settings > Appearance: switch for swiping up from the bottom edge of a maximized app to go home or open the multitask cards, on by default.",
+      "comment": "Settings > Appearance: experimental switch for swiping up from the bottom edge of a maximized app to go home or open the multitask cards.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bottom Swipe Home"
+            "value": "Bottom Swipe Home (Experimental)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "底部上滑回桌面"
+            "value": "底部上滑回桌面（实验）"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "底部上滑回桌面"
+            "value": "底部上滑回桌面（實驗）"
           }
         }
       }
@@ -34155,19 +34155,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "In a maximized app, swipe up from the very bottom edge: a fast swipe returns to the desktop, a slow swipe or a pause opens the multitask cards, just like the edge swipes. The first swipe is deferred from the system, so returning home from the bottom takes this swipe instead of the system one. On by default; takes effect the next time an app opens maximized."
+            "value": "In a maximized app, swipe up from the very bottom edge: a fast swipe returns to the desktop, a slow swipe or a pause opens the multitask cards, just like the edge swipes. The first swipe is deferred from the system, so returning home from the bottom takes this swipe instead of the system one. Off by default; takes effect the next time an app opens maximized."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在最大化的 app 里从屏幕最底部上滑：快滑回桌面，慢滑或停顿打开多任务卡片，和左右边缘滑动一样。第一次上滑会先交给容器，不再是系统回桌面。默认开启，下次最大化打开 app 时生效。"
+            "value": "在最大化的 app 里从屏幕最底部上滑：快滑回桌面，慢滑或停顿打开多任务卡片，和左右边缘滑动一样。第一次上滑会先交给容器，不再是系统回桌面。默认关闭，下次最大化打开 app 时生效。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "在最大化的 app 裡從螢幕最底部上滑：快滑回桌面，慢滑或停頓打開多工卡片，和左右邊緣滑動一樣。第一次上滑會先交給容器，不再是系統回桌面。預設開啟，下次最大化打開 app 時生效。"
+            "value": "在最大化的 app 裡從螢幕最底部上滑：快滑回桌面，慢滑或停頓打開多工卡片，和左右邊緣滑動一樣。第一次上滑會先交給容器，不再是系統回桌面。預設關閉，下次最大化打開 app 時生效。"
           }
         }
       }
@@ -34331,19 +34331,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Still is one picture taken as you leave the app, the way it has always been. Live mirrors what the app is showing right now, so video and animation keep moving in the card; if an app cannot be mirrored, its still picture is used instead. Built-in pages like Settings and Sources, and apps that were already closed and only kept their card, stay still."
+            "value": "Live mirrors what the app is showing right now, so video and animation keep moving in the card; if an app cannot be mirrored, its still picture is used instead. Still is one picture taken as you leave the app. Built-in pages like Settings and Sources, and apps that were already closed and only kept their card, stay still."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "静止画面是离开 app 时拍下的一张图，原来的样子。活画面直接映出 app 现在的画面，视频和动画会在卡片里继续动；映不出来的 app 会自动用回静止画面。设置、来源这类内置页，还有已经被关掉、只留着卡片的 app，还是静止画面。"
+            "value": "活画面直接映出 app 现在的画面，视频和动画会在卡片里继续动；映不出来的 app 会自动用回静止画面。静止画面是离开 app 时拍下的一张图。设置、来源这类内置页，还有已经被关掉、只留着卡片的 app，还是静止画面。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "靜止畫面是離開 app 時拍下的一張圖，原來的樣子。活畫面直接映出 app 現在的畫面，影片和動畫會在卡片裡繼續動；映不出來的 app 會自動用回靜止畫面。設定、來源這類內置頁，還有已經被關掉、只留著卡片的 app，還是靜止畫面。"
+            "value": "活畫面直接映出 app 現在的畫面，影片和動畫會在卡片裡繼續動；映不出來的 app 會自動用回靜止畫面。靜止畫面是離開 app 時拍下的一張圖。設定、來源這類內置頁，還有已經被關掉、只留著卡片的 app，還是靜止畫面。"
           }
         }
       }

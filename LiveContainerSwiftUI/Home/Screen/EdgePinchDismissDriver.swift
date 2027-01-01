@@ -39,7 +39,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
     var claimsOnlyStrips = false
     weak var leftStrip: LCEdgeSensorView?
     weak var rightStrip: LCEdgeSensorView?
-    /// The bottom strip, where the switch made
+    /// The experimental bottom strip, where the switch made
     /// one (see `LCBottomSwipeHome`); nil the standing way,
     /// and a nil strip claims nothing.
     weak var bottomStrip: LCEdgeSensorView?

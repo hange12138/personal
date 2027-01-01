@@ -1502,7 +1502,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     [self lc_applyLeftEdgeStripVisibility];
 }
 
-/// The bottom sensor, synced with the pair's install
+/// The experimental bottom sensor, synced with the pair's install
 /// and asked of the standing cover by identity the
 /// same way: the cover made it only where the switch is
 /// on, so nil here is the whole instruction -- no strip
@@ -1911,22 +1911,33 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     }
     if (@available(iOS 18.0, *)) {
     } else {
-        // No SwiftUI zoom cover exists before iOS 18 in
-        // this presentation: shown plain, controls expanded
-        // as they stand. (The bottom/edge swipe doors ride
-        // the cover, so they stand down here too.)
         [self updateLightsVisibility];
         self.view.hidden = NO;
         self.view.alpha = 1;
         [self lc_reportOpenStandingOrFailed:@"pre-iOS 18, shown plain"];
         return;
     }
+    // The bottom swipe experiment's switch, read by its
+    // defaults key (`LCBottomSwipeHome` in Swift), off
+    // until turned on. It alone decides the two plain
+    // doors below: with the experiment off, a Reduce
+    // Motion or source-less maximized open shows plain
+    // exactly as it always has, no cover rising over a
+    // standing window; on, the cover rises unanimated
+    // because it carries the bottom sensor and the
+    // system-gesture deferral the swipe needs.
+    BOOL bottomSwipeHome = [[NSUserDefaults standardUserDefaults]
+        boolForKey:@"LCBottomSwipeHomeEnabled"];
     if (UIAccessibilityIsReduceMotionEnabled()) {
-        // No zoom animation under Reduce Motion, but the
-        // cover still rises unanimated: it carries the
-        // edge/bottom sensors and the system-gesture
-        // deferral, which a plain showing left the window
-        // without -- the bottom swipe went to iOS whole.
+        if (!bottomSwipeHome) {
+            // No zoom to drive and no picture to shrink: the window simply shows,
+            // as it did before any of this, and the dots take it home.
+            [self updateLightsVisibility];
+            self.view.hidden = NO;
+            self.view.alpha = 1;
+            [self lc_reportOpenStandingOrFailed:@"Reduce Motion, shown plain"];
+            return;
+        }
         animated = NO;
     }
     DecoratedAppSceneViewController *other = [self lc_otherZoomPresentedWindow];
@@ -1944,18 +1955,16 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         return;
     }
     UIWindow *window = self.view.window;
-    // The real desktop icon, by item id, noted at tap time.
-    // No icon on screen (search, a link, the dock's quick
-    // switch) is no longer a plain showing: the cover
-    // still rises, unanimated and with no zoom source
-    // named, because it carries the edge/bottom sensors
-    // and the system-gesture deferral -- without it a
-    // maximized window opened from search had no swipe
-    // home but the dots, and the bottom swipe was iOS's.
-    // Only no window at all, or another cover already up
-    // (two covers tearing each other down), shows plain.
+    // The real desktop icon, by item id, noted at tap time. No icon on
+    // screen (search, a link, the dock's quick switch) or a cover already
+    // up: the window simply shows, as before any of this, rather than a
+    // zoom from nowhere or two covers tearing each other down -- unless
+    // the bottom swipe experiment is on, where the cover still rises
+    // unanimated with no zoom source named, carrying the bottom sensor
+    // and deferral that swipe rides.
     NSString *sourceID = [[LCZoomCoverState shared] sourceIDForBundleId:self.appSceneVC.bundleId];
-    if (!window || [LCZoomCoverState shared].isCoverUp) {
+    if (!window || (!sourceID.length && !bottomSwipeHome)
+            || [LCZoomCoverState shared].isCoverUp) {
         [self updateLightsVisibility];
         self.view.hidden = NO;
         self.view.alpha = 1;
@@ -1966,14 +1975,16 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // being asked again).
         [self lc_reportOpenStandingOrFailed:
             !window ? @"no window to stand in"
-                    : @"another cover up, shown plain"];
+                    : (!sourceID.length ? @"no zoom source icon, shown plain"
+                                        : @"another cover up, shown plain")];
         return;
     }
     if (!sourceID.length) {
-        // No source icon to zoom from: unanimated cover,
-        // a live swap where the window already stands on
-        // the glass, the standing picture where it does
-        // not. The presentation names no zoom source.
+        // The experiment on and no source icon to zoom
+        // from: unanimated cover, a live swap where the
+        // window already stands on the glass, the standing
+        // picture where it does not. The presentation
+        // names no zoom source.
         animated = NO;
         sourceID = @"";
     }

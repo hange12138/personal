@@ -68,25 +68,27 @@ struct AppearanceSettingsView: View {
     /// never moves a window already tucked away.
     @AppStorage("LCSmallWindowStashMode") private var stashMode = "edgeLabel"
 
-    /// The swipe up from the bottom rim of a maximized
-    /// app: fast home, slow into the multitask cards, the
-    /// edge swipes' own reading. On until turned off; off,
-    /// no bottom sensor stands and no system gesture is
-    /// deferred (see `LCBottomSwipeHome`).
+    /// The experimental swipe up from the bottom rim of a
+    /// maximized app: fast home, slow into the multitask
+    /// cards, the edge swipes' own reading. Off until turned
+    /// on; off, no bottom sensor stands and no system
+    /// gesture is deferred (see `LCBottomSwipeHome`).
     @AppStorage(LCBottomSwipeHome.settingKey)
-    private var bottomSwipeHome = true
+    private var bottomSwipeHome = false
 
     /// Multitask card style: the overlapping stack, or tiled
     /// cards in a system scroll view. Stack until changed.
     @AppStorage(HomeAppSwitcherViewController.cardStyleKey)
     private var cardStyle = "stacked"
 
-    /// What a multitask card shows: the still picture it has
-    /// always shown, or a live mirror of the app as it stands
-    /// now. Still until changed; a card that cannot be
-    /// mirrored falls back to its still.
+    /// What a multitask card shows: a live mirror of the
+    /// app as it stands now, or the still picture taken
+    /// when it was left. Live until changed -- the app is
+    /// true background and stands whole to be mirrored,
+    /// and a copy of its still re-renders black; a card
+    /// that cannot be mirrored falls back to its still.
     @AppStorage(HomeAppSwitcherCard.pictureStyleKey)
-    private var cardPicture = "still"
+    private var cardPicture = "live"
 
     /// The system zoom's input while an edge swipe is down, where
     /// the switch below allows (see `HomeZoomAnimationSettings`).
