@@ -126,6 +126,11 @@ struct HomeSpringboard: View {
             HomeAppSwitcherDesktopEdge(model: model)
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
+                // The desktop bottom door's deferral: switch
+                // on, the first bottom swipe is the desktop's
+                // (into the cards, as the left edge's is);
+                // off, nothing is declared.
+                .defersSystemGestures(on: LCBottomSwipeHome.isEnabled ? .bottom : [])
         }
         .frame(width: metrics.size.width, height: metrics.size.height)
         .coordinateSpace(.named(HomeDesign.coordinateSpace))

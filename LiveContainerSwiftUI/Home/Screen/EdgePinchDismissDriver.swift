@@ -220,6 +220,21 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         case .bottom: return start.y - point.y
         }
     }
+
+    /// The span the shrink is read against: the axis the
+    /// hand travels. An edge swipe shrinks per screen-width
+    /// and the far rim stays pinned while the near rim
+    /// follows the finger; read per width from the bottom,
+    /// the shrink (height times the scale loss) outran the
+    /// travel and the top edge sank toward the middle --
+    /// four sides closing on the centre. Per height, the
+    /// transposition is exact: top pinned, bottom edge
+    /// under the finger travelling up, sides closing
+    /// symmetrically -- the iOS home swipe's shape.
+    func shrinkSpan(edge: LCEdgeSide, width: CGFloat,
+                    height: CGFloat) -> CGFloat {
+        edge == .bottom ? height : width
+    }
     /// Drive diagnostics, guest and Settings in the same format,
     /// buffered and written as one line when the
     /// finger leaves: `LCNavLog` opens, writes and closes a file per
@@ -560,7 +575,17 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
     /// system is handed stays the real velocity of the picture
     /// it is actually holding.
     func decisionVelocity(_ velocity: CGFloat) -> CGFloat {
-        velocity * HomeZoomAnimationSettings.defaultShrinkPerWidth / shrinkPerWidth
+        // The bottom shrink reads per height, so its scale
+        // velocity runs height/width slower for the same
+        // hand; the release line is tuned in hand speed and
+        // must not quietly demand a faster bottom hand.
+        var spanRatio: CGFloat = 1
+        if startEdge == .bottom, let window {
+            spanRatio = max(window.bounds.height, 320)
+                / max(window.bounds.width, 320)
+        }
+        return velocity * spanRatio
+            * HomeZoomAnimationSettings.defaultShrinkPerWidth / shrinkPerWidth
     }
     var hasBegun = false
     /// A spring-back was handed to the system (cancelled at
@@ -1507,7 +1532,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         // Constant, modest shrink: the screen follows the finger through the
         // translation, and the pivot adds a steady fraction of opposite-side
         // drift for the whole swipe.
-        currentScale = max(zoomTuning.minimumScale, 1 - travel / width * shrinkPerWidth)
+        currentScale = max(zoomTuning.minimumScale, 1 - travel / shrinkSpan(edge: edge, width: width, height: height) * shrinkPerWidth)
         // The system applies the shrink around the pivot and then adds the
         // translation. Left unbounded, translation + pivot push the whole
         // screen off the display halfway through a long swipe, which also
@@ -1534,7 +1559,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                                         to: last.point)
             let dt = CGFloat(last.time - first.time)
             let speed = outward / dt
-            currentVelocity = -(speed / width) * shrinkPerWidth
+            currentVelocity = -(speed / shrinkSpan(edge: edge, width: width, height: height)) * shrinkPerWidth
         } else {
             currentVelocity = 0
         }
@@ -1931,7 +1956,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                     let outwardDelta = outwardTravel(edge: edge,
                                                      from: first.point,
                                                      to: last.point)
-                    currentVelocity = -((outwardDelta / dt) / width) * shrinkPerWidth
+                    currentVelocity = -((outwardDelta / dt) / shrinkSpan(edge: edge, width: width, height: height)) * shrinkPerWidth
                     releaseVelocity = currentVelocity
                 } else {
                     // One point, or a span too short to
@@ -1940,7 +1965,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                     currentVelocity = 0
                     releaseVelocity = 0
                 }
-                currentScale = max(zoomTuning.minimumScale, 1 - travel / width * shrinkPerWidth)
+                currentScale = max(zoomTuning.minimumScale, 1 - travel / shrinkSpan(edge: edge, width: width, height: height) * shrinkPerWidth)
                 let pivotPoint = pivot(for: edge, width: width, height: height)
                 currentTranslation = fittedTranslation(
                     dx: dx, dy: dy, scale: currentScale,
@@ -2052,7 +2077,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                         // the same closing speed in points:
                         // currentVelocity = -(speed/width)*shrink
                         // at -2.5 is speed 2.5*width/shrink.
-                        let forcedSpeed = 2.5 * width
+                        let forcedSpeed = 2.5 * shrinkSpan(edge: edge, width: width, height: height)
                             / max(zoomTuning.shrinkPerWidth, 0.01)
                         switch edge {
                         case .left:

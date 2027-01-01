@@ -319,7 +319,9 @@ extension EdgePinchDismissDriver {
            last.time - first.time > 0.008 {
             let dt = CGFloat(last.time - first.time)
             velocity = -((outwardTravel(edge: edge, from: first.point,
-                                        to: last.point) / dt) / width)
+                                        to: last.point) / dt)
+                         / shrinkSpan(edge: edge, width: width,
+                                      height: max(window.bounds.height, 320)))
                 * shrinkPerWidth
         }
         let delta = travel - armedTravel

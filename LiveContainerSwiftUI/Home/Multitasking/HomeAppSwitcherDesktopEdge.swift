@@ -197,6 +197,21 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
         /// it, so edit mode keeps its door.
         final class EdgePan: UIPanGestureRecognizer {
             var isLeft = false
+            /// The bottom door, same shape turned: gated by
+            /// the experimental bottom-swipe switch at
+            /// receive time, so toggling it needs no reinstall.
+            var isBottom = false
+            var edgeName: String { isBottom ? "bottom" : (isLeft ? "left" : "right") }
+            /// Inboard travel in this door's own axis.
+            func travel(in window: UIView) -> CGFloat {
+                let t = translation(in: window)
+                return isBottom ? -t.y : (isLeft ? t.x : -t.x)
+            }
+            /// Wander across the axis, the dwell's disarm.
+            func crossTravel(in window: UIView) -> CGFloat {
+                let t = translation(in: window)
+                return isBottom ? t.x : t.y
+            }
         }
         var edgePans: [EdgePan] = []
         /// Pans already told to wait for the edges, weak: the
@@ -259,6 +274,12 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                 window.addGestureRecognizer(pan)
                 edgePans.append(pan)
             }
+            let bottom = EdgePan(target: self, action: #selector(edgePanned(_:)))
+            bottom.isBottom = true
+            bottom.maximumNumberOfTouches = 1
+            bottom.delegate = self
+            window.addGestureRecognizer(bottom)
+            edgePans.append(bottom)
             bindRequirements(in: window)
         }
 
@@ -344,8 +365,18 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
             // at the edge, whatever stands there keeps it whole.
             guard let pan = gestureRecognizer as? EdgePan,
                   let view = pan.view else { return false }
-            let x = touch.location(in: view).x
-            let atEdge = pan.isLeft ? x <= 24 : x >= view.bounds.width - 24
+            let point = touch.location(in: view)
+            let atEdge: Bool
+            if pan.isBottom {
+                // Switch off, the bottom is the system's and
+                // the dock's whole, exactly as before.
+                guard LCBottomSwipeHome.isEnabled else { return false }
+                let strip = max(24, view.safeAreaInsets.bottom)
+                atEdge = point.y >= view.bounds.height - strip
+            } else {
+                atEdge = pan.isLeft ? point.x <= 24
+                    : point.x >= view.bounds.width - 24
+            }
             guard atEdge, isEligible else { return false }
             // No binding walk on the touch's own path. The
             // throttled walk here still ran at nearly every
@@ -425,9 +456,7 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                 // travels in from the left as it always has from
                 // the desktop, and nothing spreads under a finger
                 // still down.
-                let releaseTravel = gesture.isLeft
-                    ? gesture.translation(in: window).x
-                    : -gesture.translation(in: window).x
+                let releaseTravel = gesture.travel(in: window)
                 // Distance alone commits, as on the cover's
                 // door: past the commit line the cards commit at
                 // whatever speed the hand let go; short of it
@@ -454,7 +483,7 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                         HomeAppSwitcher.cancelPrewarmedWindow()
                     }
                     LCNavLog("[LCNav] switcher desktop peek committed edge=%@ shown=%@",
-                             gesture.isLeft ? "left" : "right", shown ? "yes" : "no")
+                             gesture.edgeName, shown ? "yes" : "no")
                 } else if peekUp {
                     peekUp = false
                     HomeAppSwitcher.cancelPeek()
@@ -465,7 +494,7 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                         HomeAppSwitcher.cancelPrewarmedWindow()
                     }
                     LCNavLog("[LCNav] switcher desktop hold released edge=%@ shown=%@",
-                             gesture.isLeft ? "left" : "right",
+                             gesture.edgeName,
                              shown ? "yes" : "no")
                 } else {
                     // Armed once but no longer eligible, or nothing
@@ -498,8 +527,7 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
         /// pause's two taps still say so.
         func updatePeek(_ gesture: EdgePan, in window: UIView) {
             guard peekHasCards else { return }
-            let translation = gesture.translation(in: window)
-            let travel = gesture.isLeft ? translation.x : -translation.x
+            let travel = gesture.travel(in: window)
             // The cards slide in with the finger from its
             // first points, small and growing; the pause
             // only locks them. A quick swipe shows them
@@ -527,7 +555,7 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
         func updateDwell(_ gesture: EdgePan, in window: UIView) {
             guard !firedThisTouch else { return }
             let translation = gesture.translation(in: window)
-            let travel = gesture.isLeft ? translation.x : -translation.x
+            let travel = gesture.travel(in: window)
             let point = gesture.location(in: window)
             // A little way in is enough (the user asked for a
             // short pull and a pause, not a haul well across):
@@ -548,7 +576,7 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                 // however far the hand travels, and only pulling
                 // back to the rim (or far up or down the glass)
                 // takes the pause back.
-                if travel < disarmingTravel || abs(translation.y) > 120 {
+                if travel < disarmingTravel || abs(gesture.crossTravel(in: window)) > 120 {
                     holdArmed = false
                     // The pause taken back takes its cards back
                     // with it: they showed for the haptic, and
@@ -560,7 +588,7 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                 }
                 return
             }
-            if travel < disarmingTravel || abs(translation.y) > 120 {
+            if travel < disarmingTravel || abs(gesture.crossTravel(in: window)) > 120 {
                 cancelDwell()
                 return
             }
@@ -632,16 +660,14 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
             if peekHasCards, let window = edgePan.view {
                 if !peekUp { peekUp = HomeAppSwitcher.showPeek() }
                 if peekUp {
-                    let translation = edgePan.translation(in: window)
-                    let travel = edgePan.isLeft ? translation.x : -translation.x
-                    HomeAppSwitcher.updatePeek(travel: travel)
+                    HomeAppSwitcher.updatePeek(travel: edgePan.travel(in: window))
                 }
             }
             // The blur is the scrub's, already travelled with
             // the finger to here; asking it whole at the
             // haptic snapped it.
             LCNavLog("[LCNav] switcher desktop hold armed edge=%@",
-                     edgePan.isLeft ? "left" : "right")
+                     edgePan.edgeName)
         }
 
         func cancelDwell() {
