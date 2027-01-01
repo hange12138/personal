@@ -314,7 +314,7 @@ final class LCZoomCoverState: NSObject, ObservableObject {
         var zoomAnimated = false
         if animated, #available(iOS 18.0, *),
            let icon = realIconView(sourceID: sourceID) {
-            controller.preferredTransition = UIViewController.Transition.zoom(sourceView: icon)
+            controller.preferredTransition = UIViewController.Transition.zoom(sourceViewProvider: { _ in icon })
             zoomAnimated = true
         }
         // State first: observers (desktop blur, widgets)
@@ -345,7 +345,7 @@ final class LCZoomCoverState: NSObject, ObservableObject {
         if animated, #available(iOS 18.0, *),
            let sourceID = controller.zoomSourceID,
            let icon = realIconView(sourceID: sourceID) {
-            controller.preferredTransition = UIViewController.Transition.zoom(sourceView: icon)
+            controller.preferredTransition = UIViewController.Transition.zoom(sourceViewProvider: { _ in icon })
         }
         if controller.presentingViewController != nil {
             controller.dismiss(animated: animated) { [weak self] in
