@@ -164,6 +164,23 @@ final class SettingsNavigationStore {
         if !newPath.isEmpty { HomeBuiltInScreenKeepAlive.noteFirstPush(id: "settings") }
     }
 
+    /// Push one typed page from a row tap, through the same
+    /// setPath every write takes (freeze queue, refusal and
+    /// LCNavLog path record included), never naming the same
+    /// page twice at the top: a double tap, or a row already
+    /// standing on its page, pushes nothing. Rows whose
+    /// destination-form link reconciled straight back to the
+    /// root (the AddOn detail) push this way instead, so the
+    /// page stands on the typed path like every other.
+    func push(_ page: SettingsPage) {
+        guard path.last != page, queuedPath?.last != page else {
+            LCNavLog("[LCNav] settings push skipped, already standing: %@",
+                     describedPath)
+            return
+        }
+        setPath(path + [page])
+    }
+
     /// A page asked for from outside Settings -- the Settings
     /// icon's long-press menu naming one of its pages -- before
     /// the cover is presented. The cover stands frozen in its

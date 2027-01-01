@@ -243,21 +243,20 @@ struct LCAddOnsView: View {
         return HStack(spacing: 8) {
             Group {
                 if hasDetail {
-                    ZStack {
-                        // Destination form, as official presents
-                        // it: the detail page is built from the
-                        // row itself, not named on Settings'
-                        // typed path -- a value link here pushed
-                        // and reconciled straight back to the
-                        // root on device, the one third-level
-                        // page whose destination is a live
-                        // add-on view controller.
-                        NavigationLink {
-                            LCAddOnDetailView(identifier: addOn.identifier)
-                        } label: {
-                            EmptyView()
-                        }
-                        .opacity(0)
+                    // Typed-path push, not a destination-form
+                    // link: the destination form stood only as
+                    // SwiftUI graph state, and tapping the row
+                    // reconciled straight back to Settings'
+                    // root on device instead of entering the
+                    // AddOn's settings. The store's push puts
+                    // .addOnSettings on the same path every
+                    // other page stands on (freeze queue and
+                    // LCNavLog included), and SettingsPageView
+                    // builds the detail from the identifier.
+                    Button {
+                        SettingsNavigationStore.shared
+                            .push(.addOnSettings(addOn.identifier))
+                    } label: {
                         HStack {
                             Text(addOn.title)
                             Spacer()
@@ -265,7 +264,9 @@ struct LCAddOnsView: View {
                                 .font(.footnote.weight(.semibold))
                                 .foregroundColor(.secondary)
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 } else {
                     Text(addOn.title)
                     Spacer()

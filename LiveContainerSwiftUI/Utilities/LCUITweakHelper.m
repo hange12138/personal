@@ -184,6 +184,16 @@ static LCUIHostSurface hostSurface;
     // the AddOn chose for this desktop.
     for (LCUIAddOnPage *mapped in [addOnPages copy]) {
         if (mapped.tabTag && [mapped.ownerIdentifier isEqualToString:owner]) {
+            // An explicit page that named no picture of its
+            // own (iconData nil, as an AddOn relying on the
+            // host to render its tab symbol registers)
+            // inherits the superseded tab page's symbol, so
+            // the desktop icon is that symbol on a tile, not
+            // the generic puzzle piece.
+            if (!page.iconData && !page.systemImageName
+                    && mapped.systemImageName.length) {
+                page.systemImageName = mapped.systemImageName;
+            }
             [addOnPages removeObject:mapped];
             LCAddOnLog(@"[LCAddOn] tab page id=%@ owner=%@ superseded by explicit page id=%@",
                        LCAddOnLogSafe(mapped.pageID), owner,
@@ -338,6 +348,15 @@ static LCUIHostSurface hostSurface;
             return;
         }
         if (!existing.tabTag && [existing.ownerIdentifier isEqualToString:owner]) {
+            // The explicit page stands; where it named no
+            // picture of its own, the tab's symbol becomes
+            // its icon picture (the mirror of the supersede
+            // inheritance in registerAddOnPage), so
+            // registration order cannot leave it pictureless.
+            if (!existing.iconData && !existing.systemImageName
+                    && tabBarSystemImage.length) {
+                existing.systemImageName = tabBarSystemImage;
+            }
             LCAddOnLog(@"[LCAddOn] tab tag=%@ owner=%@ registered, no desktop page: explicit page id=%@ stands for this AddOn",
                        LCAddOnLogSafe(tag), owner,
                        LCAddOnLogSafe(existing.pageID));

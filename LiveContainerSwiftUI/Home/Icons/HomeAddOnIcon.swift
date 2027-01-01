@@ -93,17 +93,17 @@ struct HomeAddOnArtwork: View {
                 // drawn it, before the puzzle piece stands
                 // for a page that named no picture at all.
                 ZStack {
-                    Color(uiColor: .secondarySystemFill)
+                    Color(uiColor: .systemBackground)
                     Image(systemName: systemImage)
                         .font(.system(size: size * 0.48))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                 }
             } else {
                 ZStack {
-                    Color(uiColor: .secondarySystemFill)
+                    Color(uiColor: .systemBackground)
                     Image(systemName: "puzzlepiece.extension.fill")
                         .font(.system(size: size * 0.48))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                 }
             }
         }
