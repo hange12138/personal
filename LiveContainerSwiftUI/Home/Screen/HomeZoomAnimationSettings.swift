@@ -7,10 +7,9 @@ import Foundation
 
 /// Which rim a dismissal swipe came in from. Left and right
 /// are the standing edges, guest and built-in screen alike;
-/// bottom is the experimental swipe up from the bottom rim,
-/// a maximized guest's alone (see `LCBottomSwipeHome`) -- no
-/// built-in screen claims it, and the entrance's window-edge
-/// door does not either.
+/// bottom is the swipe up from the bottom rim, a maximized
+/// guest's alone (see `LCBottomSwipeHome`) -- no built-in
+/// screen claims it.
 enum LCEdgeSide {
     case left, right, bottom
 
@@ -26,24 +25,25 @@ enum LCEdgeSide {
     }
 }
 
-/// Settings > Appearance > Bottom Swipe Home (Experimental),
-/// off until turned on. On, a maximized guest gets a bottom
-/// sensor strip beside its two edge strips and its cover
-/// defers the bottom system gesture, so a swipe up from the
+/// Settings > Appearance > Bottom Swipe Home, on unless
+/// turned off. On, a maximized guest gets a bottom sensor
+/// strip beside its two edge strips and its cover defers
+/// the bottom system gesture, so a swipe up from the
 /// bottom rim drives the same dismissal the edges drive --
 /// fast home, slow (or paused) into the cards, the one
-/// release reading whole. Off, no bottom strip is made and
-/// no deferral is declared: the maximized guest stands
-/// exactly as it did before the switch existed. Read where
-/// a cover's strips are made and where its deferral is
-/// asked, never per frame; a change lands on the next
-/// maximized open, which is where Settings is left from
-/// anyway.
+/// release reading whole, as the left edge does. Off, no
+/// bottom strip is made and no deferral is declared: the
+/// maximized guest stands exactly as it did before the
+/// switch existed. Read where a cover's strips are made
+/// and where its deferral is asked, never per frame; a
+/// change lands on the next maximized open, which is
+/// where Settings is left from anyway. An untouched
+/// switch reads on; only an explicit off stands off.
 enum LCBottomSwipeHome {
     static let settingKey = "LCBottomSwipeHomeEnabled"
 
     static var isEnabled: Bool {
-        UserDefaults.standard.bool(forKey: settingKey)
+        UserDefaults.standard.object(forKey: settingKey) as? Bool ?? true
     }
 }
 

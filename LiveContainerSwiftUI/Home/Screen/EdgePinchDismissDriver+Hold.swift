@@ -536,13 +536,24 @@ extension EdgePinchDismissDriver {
     /// driver has always claimed. The left asks the strip's own gate
     /// — the guest confirmed able to go back keeps its edge even
     /// mid-entrance, where no strip is there to decline for it.
+    /// The bottom answers the same way for a maximized guest
+    /// whose bottom sensor stands (switch on): a finger
+    /// starting in the bottom rim mid-entrance, where the
+    /// strip rides hidden inside the scaling cover, is the
+    /// bottom swipe's -- the corners stay the pair's, asked
+    /// first. No bottom strip (built-in screen, switch off)
+    /// claims nothing here.
     func windowEdge(for touch: UITouch, in window: UIWindow) -> LCEdgeSide? {
         // Through `point(of:)`, the driver's one bounded reading
         // of where a finger is, never a raw location of its own.
-        guard let x = point(of: touch, in: window)?.x else { return nil }
+        guard let point = point(of: touch, in: window) else { return nil }
         let edgeWidth: CGFloat = 34
-        if x <= edgeWidth { return (leftStrip?.shouldClaim?() ?? false) ? .left : nil }
-        if x >= window.bounds.width - edgeWidth { return .right }
+        if point.x <= edgeWidth { return (leftStrip?.shouldClaim?() ?? false) ? .left : nil }
+        if point.x >= window.bounds.width - edgeWidth { return .right }
+        if bottomStrip != nil, LCBottomSwipeHome.isEnabled,
+           point.y >= window.bounds.height - edgeWidth {
+            return .bottom
+        }
         return nil
     }
 }

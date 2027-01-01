@@ -83,6 +83,25 @@ final class LCZoomCoverState: NSObject, ObservableObject {
         let landingCrossPage: Bool
     }
     private var nextGeneration = 0
+    /// The bottom deferral momentarily withdrawn so the
+    /// SwiftUI declaration toggles .bottom -> [] -> .bottom
+    /// across a runloop and the system re-reads it: the
+    /// deferral is one swipe deep, and a spring-back that
+    /// spent it left the next swipe the system's home
+    /// gesture. Only `resetDeferral` writes it.
+    @Published var deferralSuspended = false
+
+    /// Re-declare the bottom deferral after a spring-back
+    /// spent it, through the state the presentation reads.
+    func resetDeferral() {
+        guard cover != nil, LCBottomSwipeHome.isEnabled,
+              !deferralSuspended else { return }
+        deferralSuspended = true
+        DispatchQueue.main.async { [weak self] in
+            self?.deferralSuspended = false
+        }
+    }
+
     @Published var cover: Cover? {
         didSet {
             // The surface AddOns read: a guest cover up is
@@ -326,12 +345,33 @@ final class LCZoomSnapshotViewController: UIViewController {
     override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation {
         .fade
     }
-    // No screen-edge deferral is declared here: this
-    // controller is a child of the SwiftUI cover's hosting
-    // controller, and UIKit asks the presented controller
-    // without forwarding to the child, so a declaration
-    // here was never read. The cover content declares it
-    // (`HomeScreenPresentation`, `.defersSystemGestures`).
+    // The bottom deferral, declared on both channels the
+    // system reads: the SwiftUI cover content
+    // (`HomeScreenPresentation`, `.defersSystemGestures`)
+    // and this controller's own override below, the
+    // shape LC Advanced Background proved on device
+    // (`preferredScreenEdgesDeferringSystemGestures`
+    // returning .bottom while a multitask app stands full
+    // screen, re-asked through
+    // `setNeedsUpdateOfScreenEdgesDeferringSystemGestures`).
+    // Either alone was one swipe deep or unread; together
+    // with the spring-back re-declaration the first swipe
+    // up is this cover's, every time. Only while the
+    // bottom swipe switch is on; a guest cover is a
+    // maximized guest by construction.
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
+        LCBottomSwipeHome.isEnabled ? .bottom : []
+    }
+
+    /// Ask the system to re-read the deferral, on this
+    /// controller and the presented ancestor it actually
+    /// asks, in the same breath.
+    func redeclareDeferral() {
+        guard LCBottomSwipeHome.isEnabled else { return }
+        setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        parent?.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+        coverAncestor.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+    }
     /// The host's chosen appearance as a color scheme, for
     /// the SwiftUI cover content to declare beside this
     /// controller's own style, so the two never disagree.
@@ -481,6 +521,12 @@ final class LCZoomSnapshotViewController: UIViewController {
     private var switcherTeardownPending = false
     private var switcherDecorated: DecoratedAppSceneViewController?
     private var switcherSettlePoll: DispatchWorkItem?
+    /// The resign-active watch: a close gesture standing
+    /// unsettled when the app resigns (the system's own
+    /// home gesture took the second swipe, a call came
+    /// in) settles as the spring-back it is, through the
+    /// one settle path -- event-driven, no timer.
+    private var resignObserver: NSObjectProtocol?
 
     /// A close gesture plainly started across (intent, or a late
     /// began): the window arms -- controls and siblings aside --
@@ -573,6 +619,21 @@ final class LCZoomSnapshotViewController: UIViewController {
         mirror.onEdgeHoldArmedMoved = { [weak self] _, rect in self?.noteHeldRect(rect) }
         mirror.onEdgeCrossPageClose = { [weak self] rect in self?.crossPageClose(from: rect) ?? false }
         mirror.onDismissalAttached = { [weak self] in self?.onDismissalAttached?() }
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.willResignActiveNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.interactionUnsettled,
+                  !self.interactionCommittedToClose,
+                  !self.switcherTeardownPending else { return }
+            LCNavLog("[LCNav] edge-outcome: resign active mid-gesture; settling as spring-back")
+            self.settleInteraction(closed: false)
+        }
+    }
+
+    deinit {
+        if let resignObserver {
+            NotificationCenter.default.removeObserver(resignObserver)
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -978,11 +1039,22 @@ final class LCZoomSnapshotViewController: UIViewController {
         // this ground alone is what the zoom scales -- not a
         // launch picture of ours, never a clear frame the
         // desktop shows through, never black. A live swap
-        // carries no picture and the same ground, covered in
-        // the breath the cover reaches a window by the live
-        // window adopted over it.
-        view.backgroundColor = .systemBackground
-        view.isOpaque = true
+        // is the exception: the live window already stands
+        // full screen under where this cover rises, and an
+        // opaque ground entering the window ahead of the
+        // adoption was one full-screen solid frame -- the
+        // maximize flash. Its ground stands clear until
+        // the adoption lands the live window inside, and
+        // `keepLiveWindowUnderSnapshot` restores the opaque
+        // ground in that same breath, so a dismissal never
+        // shrinks over a clear frame either.
+        if entranceWasLiveSwap {
+            view.backgroundColor = .clear
+            view.isOpaque = false
+        } else {
+            view.backgroundColor = .systemBackground
+            view.isOpaque = true
+        }
         if let snapshot { install(snapshot) }
         let probe = WindowProbeView(frame: .zero)
         probe.isUserInteractionEnabled = false
@@ -1122,6 +1194,15 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// the moment it arrives.
     @objc func keepLiveWindowUnderSnapshot(_ live: UIView) {
         guard isViewLoaded, live.superview === view else { return }
+        // The live window stands inside now: the opaque
+        // ground a live swap deferred stands restored
+        // under it, so every later frame -- a dismissal
+        // shrink included -- has the official ground and
+        // never a clear one.
+        if view.backgroundColor != .systemBackground {
+            view.backgroundColor = .systemBackground
+        }
+        if !view.isOpaque { view.isOpaque = true }
         if let snapshot, snapshot.superview === view, !snapshot.isHidden {
             view.insertSubview(live, belowSubview: snapshot)
         } else {
@@ -1146,14 +1227,20 @@ final class LCZoomSnapshotViewController: UIViewController {
             snapshot = nil
             snapshotIsLaunchScreen = false
             snapshotIsGroundUnderLive = false
-            // The ground never changes: opaque
-            // systemBackground under picture, live window
-            // and nothing alike, so no flip lands at a
-            // landing or a dismissal.
-            if isViewLoaded { view.backgroundColor = .systemBackground }
+            // The ground never changes once the live window
+            // stands inside: opaque systemBackground under
+            // picture, live window and nothing alike, so no
+            // flip lands at a landing or a dismissal.
+            if isViewLoaded {
+                view.backgroundColor = .systemBackground
+                view.isOpaque = true
+            }
             return
         }
-        if isViewLoaded { view.backgroundColor = .systemBackground }
+        if isViewLoaded {
+            view.backgroundColor = .systemBackground
+            view.isOpaque = true
+        }
         snapshotIsLaunchScreen = isLaunchScreen
         guard picture !== snapshot else {
             if isViewLoaded { install(picture) }
@@ -1221,7 +1308,7 @@ final class LCZoomSnapshotViewController: UIViewController {
         mirror.sensorViews { [weak self] in self?.leftEdgeShouldClaim?() ?? false }
     }
 
-    /// The experimental bottom sensor, asked after
+    /// The bottom sensor, asked after
     /// `edgeSensorViews` (which is where it is made, switch
     /// permitting): nil where the switch is off, and the
     /// window then places nothing and stands as it always
@@ -1356,6 +1443,10 @@ final class LCZoomSnapshotViewController: UIViewController {
         // breath. A reappearance after a sheet still gets
         // its scan from the install above.
         reportPresented()
+        // The bottom deferral declared at the appearance,
+        // on both channels, so the first swipe up is this
+        // cover's and not the system's home gesture.
+        redeclareDeferral()
         if interactionUnsettled, gestureBeganDuringEntrance {
             // No scans and no strips-only switch mid-gesture; the
             // settled report runs when the gesture settles.
@@ -1418,6 +1509,10 @@ final class LCZoomSnapshotViewController: UIViewController {
                 self.setNeedsStatusBarAppearanceUpdate()
             }
         }
+        // Settled full screen: the bottom deferral
+        // declared once more at the landing, beside the
+        // appearance's own declaration.
+        redeclareDeferral()
         // No install ask here: every finish door stands
         // over a cover already in a window, whose mirror
         // installed at `didMoveToWindow` (and asked again
@@ -1616,13 +1711,15 @@ final class LCZoomSnapshotViewController: UIViewController {
             // up would be the system's home gesture again
             // instead of this cover's. Re-declared here, at
             // the settle, where the cover stands whole, on
-            // the parent hosting controller the system
-            // actually asks -- this child's own update call
-            // re-asked a declaration nobody reads. Only
-            // where the experiment is on; off, nothing is
+            // both channels: the SwiftUI declaration toggled
+            // .bottom -> [] -> .bottom through the cover
+            // state, and the UIKit override re-asked on
+            // this controller and its presented ancestor.
+            // Only where the switch is on; off, nothing is
             // asked and nothing changes.
             if LCBottomSwipeHome.isEnabled {
-                parent?.setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+                LCZoomCoverState.shared.resetDeferral()
+                redeclareDeferral()
             }
             onInteractionCancelled?()
             // After the restore, and reading the entrance

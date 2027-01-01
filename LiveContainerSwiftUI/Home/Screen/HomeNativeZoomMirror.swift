@@ -16,7 +16,7 @@ final class HomeNativeZoomMirror {
     /// The one driver, on the window, guest and Settings alike.
     var driver: EdgePinchDismissDriver?
     var strips: [LCEdgeSensorView] = []
-    /// The experimental bottom sensor, beside the two edge
+    /// The bottom sensor, beside the two edge
     /// strips and never counted among them: every standing
     /// check that asks the pair its count, its first or its
     /// last answers exactly as it did before this existed.

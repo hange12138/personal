@@ -68,13 +68,13 @@ struct AppearanceSettingsView: View {
     /// never moves a window already tucked away.
     @AppStorage("LCSmallWindowStashMode") private var stashMode = "edgeLabel"
 
-    /// The experimental swipe up from the bottom rim of a
-    /// maximized app: fast home, slow into the multitask
-    /// cards, the edge swipes' own reading. Off until turned
-    /// on; off, no bottom sensor stands and no system
-    /// gesture is deferred (see `LCBottomSwipeHome`).
+    /// The swipe up from the bottom rim of a maximized
+    /// app: fast home, slow into the multitask cards, the
+    /// edge swipes' own reading. On until turned off; off,
+    /// no bottom sensor stands and no system gesture is
+    /// deferred (see `LCBottomSwipeHome`).
     @AppStorage(LCBottomSwipeHome.settingKey)
-    private var bottomSwipeHome = false
+    private var bottomSwipeHome = true
 
     /// Multitask card style: the overlapping stack, or tiled
     /// cards in a system scroll view. Stack until changed.

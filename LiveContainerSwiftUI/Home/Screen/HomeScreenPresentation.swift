@@ -63,36 +63,44 @@ struct HomeScreenPresentation: ViewModifier {
                 // report can never tear down the cover now up.
                 LCZoomCoverState.shared.handleCoverOnDismiss()
             }) { cover in
-                LCZoomCoverView(controller: cover.controller)
+                // The bottom system gesture deferred to this
+                // cover, only where the bottom swipe is on
+                // (see `LCBottomSwipeHome`, on unless turned
+                // off): declared here, on the SwiftUI cover
+                // content itself, and again on the cover
+                // controller (`preferredScreenEdges...`),
+                // the two channels the system reads. A guest
+                // cover is a maximized guest by construction,
+                // so the deferral stands exactly while one
+                // does and nowhere else; off, the empty set,
+                // and going home stays the single system
+                // swipe. The deferral is one swipe deep, so
+                // a spring-back toggles it through
+                // `deferralSuspended` (.bottom -> [] ->
+                // .bottom) to re-declare it for the next
+                // swipe. On, the first swipe up from the
+                // bottom rim is this cover's (its bottom
+                // sensor claims it and the driver reads it),
+                // as a game's first swipe is the game's.
+                let base = LCZoomCoverView(controller: cover.controller)
                     .preferredColorScheme(LCZoomSnapshotViewController.hostColorScheme)
                     .ignoresSafeArea()
-                    // The bottom system gesture deferred to
-                    // this cover, only where the experimental
-                    // bottom swipe is on (see
-                    // `LCBottomSwipeHome`): declared here, on
-                    // the SwiftUI cover content itself,
-                    // because the cover controller is a child
-                    // of this presentation's hosting
-                    // controller and UIKit asks the presented
-                    // controller, never forwarding the
-                    // question to that child -- the child's
-                    // own declaration was never read and the
-                    // first swipe stayed the system's. A
-                    // guest cover is a maximized guest by
-                    // construction, so the deferral stands
-                    // exactly while one does and nowhere
-                    // else; off, the empty set, and going
-                    // home stays the single system swipe.
-                    // Read as the cover is presented, so a
-                    // changed switch lands on the next
-                    // maximized open. On, the first swipe up
-                    // from the bottom rim is this cover's
-                    // (its bottom sensor claims it and the
-                    // driver reads it), as a game's first
-                    // swipe is the game's.
-                    .defersSystemGestures(on: LCBottomSwipeHome.isEnabled ? .bottom : [])
-                    .navigationTransition(.zoom(sourceID: cover.sourceID, in: zoomNamespace))
-                    .presentationBackground(.clear)
+                    .defersSystemGestures(on: LCBottomSwipeHome.isEnabled
+                        && !guestCover.deferralSuspended ? .bottom : [])
+                // The zoom transition only where a real icon
+                // source stands: a cover raised with no
+                // source (search, a link, the dock, Reduce
+                // Motion) arrives unanimated and names no
+                // source, but still carries the sensors and
+                // the deferral above.
+                Group {
+                    if cover.sourceID.isEmpty {
+                        base
+                    } else {
+                        base.navigationTransition(.zoom(sourceID: cover.sourceID, in: zoomNamespace))
+                    }
+                }
+                .presentationBackground(.clear)
             }
             // A guest's zoom over the same one live blurred layer
             // a built-in screen gets (HomeScreenView): stood as

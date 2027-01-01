@@ -1198,8 +1198,11 @@ private final class DockRotationProbeViewController: UIViewController {
                     && decorated.map { PiPManager.sharedIfCreated?.isPiP(withDecoratedVC: $0) } == true
                 if #available(iOS 18.0, *),
                    let decoratedVC = decorated,
-                   decoratedVC.isMaximized, !inPiP,
-                   !UIAccessibility.isReduceMotionEnabled {
+                   decoratedVC.isMaximized, !inPiP {
+                    // Reduce Motion included: the zoom door
+                    // raises its cover unanimated there, so
+                    // the edge/bottom sensors and the
+                    // system-gesture deferral still stand.
                     // Full screen: the system's zoom transition opens it out
                     // of the tapped icon (the same transition the Settings
                     // and app-source pages use) and closes it back into it,
@@ -1241,8 +1244,18 @@ private final class DockRotationProbeViewController: UIViewController {
     }
 
     private func animateViewAppearance(_ view: UIView, from sourceRect: CGRect?, in window: UIWindow) {
-        let isHidden = view.isHidden || view.alpha < 0.1
         let decoratedVC = view.lc_windowController() as? DecoratedAppSceneViewController
+        // Already pouring back out of its icon: the live
+        // window itself is flying (model alpha stands at
+        // 1, the keyframes drive the presentation), so a
+        // second tap only brings it forward -- reading it
+        // as hidden here hid it mid-trip and restarted
+        // the restore, flashing the desktop through.
+        if decoratedVC?.lc_genieRestoring == true {
+            bringViewToFront(view, in: window)
+            return
+        }
+        let isHidden = view.isHidden || view.alpha < 0.1
         let isMaximized = decoratedVC?.isMaximized ?? false
 
         // when a fullscreen multitask app is brought to front, optionally hide other windows

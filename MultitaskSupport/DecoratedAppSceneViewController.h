@@ -133,6 +133,10 @@ API_AVAILABLE(ios(16.0))
 /// by the host view, which only reports a touch where an
 /// expanded capsule could answer it.
 @property(nonatomic, readonly) BOOL lightsExpanded;
+/// A genie trip back out of the icon is in flight: the live
+/// window itself is flying, so a second icon tap must only
+/// bring it forward, never restart the restore or hide it.
+@property(nonatomic, readonly) BOOL lc_genieRestoring;
 - (instancetype)initWindowName:(NSString*)windowName bundleId:(NSString*)bundleId dataUUID:(NSString*)dataUUID rootVC:(UIViewController*)rootVC;
 - (void)closeWindow;
 - (void)maximizeWindow;

@@ -1108,25 +1108,27 @@
     CGRect topStripFrame = CGRectMake(0, statusBarClearance, self.view.bounds.size.width, LCWindowTopStripHeight);
     CGRect capsuleFrame = CGRectMake(origin.x, origin.y, capsuleSize.width, capsuleSize.height);
     // A window frame transition -- maximized to small or
-    // back, into a half -- owns the capsule's travel: it
-    // only translates, at the size it stands, inside the
-    // window's one animation. No size, dot, glyph or
-    // glass write runs beside that animation, and no
-    // state change is started here: the state was decided
-    // before the travel (expanded growing, dots
-    // shrinking, both shrink doors alike), so the size
-    // standing is the size it lands. Where a caller
-    // collapsed it with a spring (a touch elsewhere
-    // mid-travel, a snap) that spring is taken off whole
-    // below, snapped to the closed model in this first
-    // frame, rather
-    // than left shrinking through the flight as a second
-    // animation fighting the window's for the same frame.
-    // The resident glass rides as it is: effect assigned
-    // once at build, never re-assigned or replaced for a
-    // trip. Writes are guarded by inequality, so a pass
-    // mid-flight that finds the model already at the
-    // target writes nothing and cannot snap the travel.
+    // back, into a half -- owns the capsule's travel on
+    // the window's one animation clock. The capsule shows
+    // the whole way, never hidden or faded for the trip.
+    // Where the expanded state did not change, it only
+    // translates, at the size it stands. Where it did
+    // change (the expand/collapse written inside the
+    // travel's own block, both switch doors alike), this
+    // pass falls through to the full changes() writes
+    // below, unanimated here so the outer block captures
+    // the morph on the same clock -- the capsule morphs
+    // with the frame and lands in the form it travelled
+    // to, never snapping before the frame moves or after
+    // it lands. A spring a caller started beside the
+    // travel (a touch elsewhere mid-flight, a snap) is
+    // taken off whole below first, so no second animation
+    // fights the window's for the same frame. The resident
+    // glass rides as it is: effect assigned once at build,
+    // never re-assigned or replaced for a trip. Writes are
+    // guarded by inequality, so a pass mid-flight that
+    // finds the model already at the target writes nothing
+    // and cannot snap the travel.
     if (self.isWindowFrameTransitioning) {
         // A frame transition taking over from a flight
         // back (a partner promoted, a snap): the capsule
@@ -1161,22 +1163,28 @@
             for (UIView *part in self.trafficDots) stripPart(part);
             for (UIView *part in self.trafficGlyphs) stripPart(part);
         }
-        self.hasLaidOutLights = YES;
-        self.lastLightsLayoutExpanded = expanded;
-        if (self.topStripView) {
-            if (!CGRectEqualToRect(self.topStripView.frame, topStripFrame)) {
-                self.topStripView.frame = topStripFrame;
+        if (self.hasLaidOutLights
+                && self.lastLightsLayoutExpanded == expanded) {
+            // Same form as the last layout: translate only.
+            if (self.topStripView) {
+                if (!CGRectEqualToRect(self.topStripView.frame, topStripFrame)) {
+                    self.topStripView.frame = topStripFrame;
+                }
+                if (self.topStripView.hidden != self.isMaximized) {
+                    self.topStripView.hidden = self.isMaximized;
+                }
             }
-            if (self.topStripView.hidden != self.isMaximized) {
-                self.topStripView.hidden = self.isMaximized;
+            CGRect frame = self.lightsView.frame;
+            if (!CGPointEqualToPoint(frame.origin, origin)) {
+                frame.origin = origin;
+                self.lightsView.frame = frame;
             }
+            return;
         }
-        CGRect frame = self.lightsView.frame;
-        if (!CGPointEqualToPoint(frame.origin, origin)) {
-            frame.origin = origin;
-            self.lightsView.frame = frame;
-        }
-        return;
+        // The form changed inside this travel: fall
+        // through to the full writes below, which run
+        // unanimated under a transition so the outer
+        // animation block captures the morph whole.
     }
     // Nothing the capsule or the strip depends on has
     // changed since the last layout — same state, same
@@ -1302,7 +1310,11 @@
             }
         }
     };
-    if (!animated || UIAccessibilityIsReduceMotionEnabled()) {
+    if (!animated || UIAccessibilityIsReduceMotionEnabled()
+            || self.isWindowFrameTransitioning) {
+        // Unanimated here is not unanimated on the glass
+        // under a frame transition: the writes land inside
+        // the travel's block and ride its clock.
         changes();
         return;
     }
@@ -1311,16 +1323,16 @@
 }
 
 - (void)setLightsExpanded:(BOOL)expanded animated:(BOOL)animated {
-    // Expanding is refused mid frame-transition: the
-    // capsule only translates in flight, at the size the
-    // state decided before the travel gave it (expanded
-    // growing, dots shrinking), and a tap mid-travel
-    // expanding it on a spring would write its frame on
-    // a second clock beside the window's. The doors that
-    // decide the state call this before the travel
-    // starts. Collapsing always runs: a touch elsewhere
-    // shrinks it whenever it lands.
-    if (expanded && self.isWindowFrameTransitioning) return;
+    // A tap mid frame-transition expanding the capsule on
+    // a spring would write its frame on a second clock
+    // beside the window's, so an animated expand is
+    // refused mid-travel. The switch doors' own expand /
+    // collapse is written unanimated inside the travel's
+    // block, where the outer animation captures it as a
+    // morph on the window's clock -- that one runs.
+    // Collapsing always runs: a touch elsewhere shrinks
+    // it whenever it lands.
+    if (expanded && animated && self.isWindowFrameTransitioning) return;
     if (self.lightsExpanded == expanded) return;
     // A state change under a resting finger owes the button
     // no event, so no dot carries its press light into the

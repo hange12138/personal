@@ -334,16 +334,15 @@ static const char *LCWindowTouchedNotificationPrefix = LC_WINDOW_TOUCHED_NOTIFIC
 // guest either (see LCZoomSnapshotViewController: the swap
 // arms on inboard travel, not on touch-down).
 static const CGFloat LCZoomEdgeStripWidth = 16;
-// How far up from the bottom rim the experimental bottom
-// swipe's sensor reaches, where its switch is on (see
-// LCBottomSwipeHome in Swift): the home-indicator rim
-// itself, under where a tab bar's buttons sit, so a tap on
-// the bar never lands on it and only a finger starting in
-// the rim is claimed. Taller would stand over the bar's
-// own targets whole, as the edge strips at 24 once stood
-// over the guest's edge controls; shorter would miss a
-// thumb starting on the indicator, whose contact centre
-// lands a little above the glass's edge.
+// How far up from the bottom rim the bottom swipe's
+// sensor reaches at least, where its switch is on (see
+// LCBottomSwipeHome in Swift, on unless turned off): the
+// home-indicator rim itself. The layout takes the taller
+// of this and the window's bottom safe-area inset, so a
+// thumb starting on the indicator -- whose contact centre
+// lands a little above the glass's edge, inside the safe
+// area -- is claimed, while the strip never stands over
+// a tab bar's own targets above that rim.
 static const CGFloat LCZoomBottomStripHeight = 24;
 // The first half's share of the screen along the split, shared by
 // the two snapped windows and the divider between them. A new pair
@@ -377,9 +376,8 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// a guest confirmed able to go back keeps its left edge.
 @property(nonatomic, weak) UIView *leftStrip;
 @property(nonatomic, weak) UIView *rightStrip;
-/// The experimental bottom sensor, beside the pair and
-/// never counted among them; nil where its switch is off,
-/// which is the standing shape whole.
+/// The bottom sensor, beside the pair and never counted
+/// among them; nil where its switch is off.
 @property(nonatomic, weak) UIView *bottomStrip;
 @end
 
@@ -563,8 +561,8 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 @property(nonatomic) CGRect lc_genieFlightRect;
 /// A genie back out of the icon is in flight: the live window
 /// is the thing flying, so a second icon tap must not start
-/// the restore again.
-@property(nonatomic) BOOL lc_genieRestoring;
+/// the restore again. Publicly readonly; written here.
+@property(nonatomic, readwrite) BOOL lc_genieRestoring;
 /// Which genie trip is the current one, so the completion of a trip
 /// whose animations were pulled out from under it (a restore landing
 /// mid-minimize, say) cannot take the picture down for its successor.
@@ -597,8 +595,8 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// The two edge sensors inside this container, above the guest scene, for
 /// exactly as long as the zoom presentation lives.
 @property(nonatomic) NSArray<UIView *> *zoomEdgeStrips;
-/// The experimental bottom sensor, for the same span and
-/// only where its switch is on; nil otherwise. Kept apart
+/// The bottom sensor, for the same span and only where
+/// its switch is on; nil otherwise. Kept apart
 /// from the pair above so every standing count/first/last
 /// reading of the pair answers as it always has.
 @property(nonatomic) UIView *zoomBottomStrip;
@@ -883,6 +881,7 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// hidden/interaction whole.
 - (void)lc_applyLightsWindowedRotationAlongside;
 - (void)dismissLights;
+
 - (CGRect)snapFrameForSlot:(NSInteger)slot;
 - (NSInteger)snapSlotForFingerLocation:(CGPoint)location;
 - (void)hideSnapPreview;

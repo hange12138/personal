@@ -471,7 +471,10 @@
         [self restoreSplitLinkagePartnerToSlot:3 - slot];
         showPicker = NO;
     }
-    [self dismissLights];
+    // Into a half the capsule collapses to the dots
+    // inside the travel's block below, morphing on its
+    // clock -- not shrunk by a spring started here for
+    // the travel to strip.
     [self hideSnapPreview];
     [self dismissSplitPicker];
     if (self.snapSlot == 0 && !self.isMaximized) {
@@ -514,6 +517,8 @@
         [self updateWindowCornerMask];
         self.appSceneVC.additionalSafeAreaInsets = UIEdgeInsetsZero;
         self.appSceneVC.shouldSkipDebounceOnce = YES;
+        // Collapse inside the block, on the travel's clock.
+        [self setLightsExpanded:NO animated:NO];
         [self.view layoutIfNeeded];
         [self layoutTrafficLightsAnimated:NO];
     } completion:^(BOOL finished) {
@@ -653,13 +658,14 @@
 // Back to the floating small window: the frame from before it
 // snapped or maximized, or a default centred small window when
 // there is none. The menu's 小窗 is the green dot's shrink by
-// another name and runs the same mechanism whole: the dots
-// decided before the travel, one animation block writing
-// frame, border, handle, corners, the guest's one settings
-// push and the capsule's translation together, the same
-// landing. Only the door differs -- this one always lands
-// floating (a split partner is promoted first), where the
-// green dot returns a half to its half.
+// another name and runs the same mechanism whole: the
+// collapse to the dots written inside its one animation
+// block, morphing on the travel's clock with frame,
+// border, handle, corners and the guest's one settings
+// push, the same landing. Only the door differs -- this
+// one always lands floating (a split partner is promoted
+// first), where the green dot returns a half to
+// its half.
 - (void)restoreSmallWindow {
     // Leaving maximized clears any minimized word at the
     // setter below, so video resumes in the small window.
@@ -673,11 +679,10 @@
     if (self.isStashed) {
         [self unstashAnimated:NO];
     }
-    // The dots, decided before anything travels, as the
-    // green shrink decides them -- not a spring started
-    // here for the travel to strip, and none after the
-    // landing either.
-    [self setLightsExpanded:NO animated:NO];
+    // The collapse is written inside the travel below,
+    // morphing on its clock, as the green shrink has it
+    // -- not snapped shut here before anything travels,
+    // and no spring after the landing either.
     [self hideSnapPreview];
     [self dismissSplitPicker];
     self.isOpeningIntoSplitSlot = NO;
@@ -725,6 +730,8 @@
         [self.appSceneVC updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
             [weakSelf applyWindowedInsetsToSettings:settings];
         }];
+        // Collapse inside the block, on the travel's clock.
+        [self setLightsExpanded:NO animated:NO];
         [self.view layoutIfNeeded];
         [self layoutTrafficLightsAnimated:NO];
     } completion:^(BOOL finished) {

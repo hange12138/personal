@@ -112,7 +112,7 @@ CGFloat LCSplitRatio = 0.5;
                          withEvent:event]) {
         return rightStrip;
     }
-    // The experimental bottom sensor after the pair, so a
+    // The bottom sensor after the pair, so a
     // corner touch is the standing edge's exactly as it
     // always was, and only the bottom rim between them is
     // the new door's. Nil where its switch is off.
@@ -447,7 +447,10 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
     // frame of capsule without its backdrop, the flash.
     BOOL defersToSystemZoom = NO;
     if (@available(iOS 18.0, *)) {
-        defersToSystemZoom = _isMaximized && self.snapSlot == 0 && !UIAccessibilityIsReduceMotionEnabled();
+        // Reduce Motion included: its cover rises
+        // unanimated (the zoom door forces that), still
+        // carrying the edge/bottom sensors and deferral.
+        defersToSystemZoom = _isMaximized && self.snapSlot == 0;
     }
     [self lc_buildTrafficLightsIfNeeded];
 
@@ -461,7 +464,7 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
     // nothing opaque can outstay that frame as a white or black
     // window with no picture. A small window pouring out of its
     // icon flies the guest's launch picture where it declared
-    // one, else the centred cached icon as build #97 had it,
+    // one, else the plain opaque ground with no centred icon,
     // on the genie and lands on the live window whole; the
     // other doors show the window's own ground until the
     // guest's frame arrives.
