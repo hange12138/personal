@@ -1247,6 +1247,7 @@ enum HomeAppSwitcher {
     /// want of a cover to quarantine. No cards standing
     /// is the cross-page door, whose cover simply hides.
     static func quarantineCover(_ coverView: UIView?) {
+        LCNavLog("[LCTime] switcher quarantineCover cover=%@ staged=%@", coverView == nil ? "nil" : "yes", stagedForQuarantine ? "yes" : "no")
         guard let controller else {
             coverView?.isHidden = true
             return
@@ -1268,6 +1269,7 @@ enum HomeAppSwitcher {
     }
 
     static func revealCards(peek: Bool) {
+        LCNavLog("[LCTime] switcher revealCards peek=%@", peek ? "yes" : "no")
         guard let window, let controller else { return }
         if !peek { setStatusBarHidden(true, duration: 0.42) }
         window.isHidden = false
@@ -1292,6 +1294,7 @@ enum HomeAppSwitcher {
     /// while it stood runs now, in the order it was asked. A
     /// switcher already down makes this nothing.
     static func enableInteraction() {
+        LCNavLog("[LCTime] switcher enableInteraction teardownDone")
         // The cover gone and the root given back wherever the
         // system put it: the same blur layer back over it.
         controller?.endQuarantine()
@@ -1513,7 +1516,9 @@ enum HomeAppSwitcher {
                                ? (UIAccessibility.isReduceMotionEnabled ? 0.18 : 0.46) : 0.25)
         }
         let teardown = {
+            LCNavLog("[LCTime] switcher teardown begin")
             controller.tearDown()
+            LCNavLog("[LCTime] switcher teardown end")
             window.isHidden = true
             window.rootViewController = nil
             then?()

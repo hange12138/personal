@@ -1172,6 +1172,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 // spent arming a cover. Shrinking dismisses the cover first
 // and animates the live window on the stage.
 - (void)maximizeWindow {
+    LCNavLogF(@"[LCTime] maximizeWindow call maximized=%@ cover=%@ hidden=%@ lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", self.isMaximized ? @"yes" : @"no", self.zoomSnapshotVC ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
     // Standing foreground hold over each flight below,
     // released 0.5s after landing: the resize/cover-swap
     // diff the hosting controller answers with is forced
@@ -1220,6 +1221,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         self.appSceneVC.shouldSkipDebounceOnce = YES;
         NSUInteger holdGeneration = self.view.hidden
             ? 0 : [self lc_takeStandingForegroundHold];
+        LCNavLogF(@"[LCTime] swapAnim begin maxToSmall frame=%@ lightsAlpha=%.2f lightsHidden=%@", NSStringFromCGRect(newFrame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
         [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
             self.view.frame = newFrame;
             self.view.layer.borderWidth = 1;
@@ -1237,6 +1239,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             [self.view layoutIfNeeded];
             [self layoutTrafficLightsAnimated:NO];
         } completion:^(BOOL finished) {
+            LCNavLogF(@"[LCTime] swapAnim end maxToSmall finished=%@ frame=%@ lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", finished ? @"yes" : @"no", NSStringFromCGRect(self.view.frame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
             [self lc_releaseStandingForegroundHold:holdGeneration
                                        afterDelay:0.5];
             // Reversed mid-flight: the successor transition
@@ -1301,6 +1304,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         NSUInteger holdGeneration = self.view.hidden
             ? 0 : [self lc_takeStandingForegroundHold];
         __weak typeof(self) weakSelf = self;
+        LCNavLogF(@"[LCTime] swapAnim begin smallToMax frame=%@ lightsAlpha=%.2f lightsHidden=%@", NSStringFromCGRect(newFrame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
         [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
             // The frame written here, by the travel itself:
             // the settings push below answers the safe area
@@ -1319,6 +1323,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             [self.view layoutIfNeeded];
             [self layoutTrafficLightsAnimated:NO];
         } completion:^(BOOL finished) {
+            LCNavLogF(@"[LCTime] swapAnim end smallToMax finished=%@ frame=%@ lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", finished ? @"yes" : @"no", NSStringFromCGRect(self.view.frame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
             [self lc_releaseStandingForegroundHold:holdGeneration
                                        afterDelay:0.5];
             // Reversed mid-flight: the successor transition

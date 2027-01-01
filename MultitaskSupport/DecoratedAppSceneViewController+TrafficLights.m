@@ -36,6 +36,7 @@
     // several times a landing, and each write invalidated
     // the capsule's glass backdrop behind it.
     if (self.lightsView.alpha == alpha) return;
+    LCNavLogF(@"[LCTime] lightsAlpha %.2f->%.2f hidden=%@ frame=%@", self.lightsView.alpha, alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
     self.lightsView.alpha = alpha;
 }
 
@@ -49,6 +50,7 @@
 /// layout's -- the capsule simply is not there until
 /// the window stands whole again.
 - (void)lc_holdLightsForFlight {
+    LCNavLogF(@"[LCTime] lightsHold begin alpha=%.2f hidden=%@", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
     // Lowered through the one writer first, then held:
     // from here its guard refuses every raise but the
     // release's.
@@ -71,6 +73,7 @@
 
 - (void)lc_releaseLightsAfterFlightAnimated:(BOOL)animated
                                    duration:(NSTimeInterval)duration {
+    LCNavLogF(@"[LCTime] lightsHold releaseCall animated=%@ held=%@ alpha=%.2f hidden=%@", animated ? @"yes" : @"no", self.lc_lightsHeldForFlight ? @"yes" : @"no", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
     if (!self.lc_lightsHeldForFlight) return;
     self.lc_lightsHeldForFlight = NO;
     CGFloat target = self.isStashed ? 0 : 1;
@@ -1016,6 +1019,7 @@
 }
 
 - (void)lc_layoutTrafficLightsAnimated:(BOOL)animated {
+    LCNavLogF(@"[LCTime] lightsLayout animated=%@ alpha=%.2f hidden=%@ frame=%@ viewFrame=%@", animated ? @"yes" : @"no", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame), NSStringFromCGRect(self.view.frame));
     if (!self.lightsView) return;
     BOOL expanded = self.lightsExpanded;
     CGSize capsuleSize = expanded ? CGSizeMake(80, 32) : CGSizeMake(41, 22);

@@ -1043,6 +1043,7 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     }
 
     func quarantine(_ coverView: UIView) {
+        LCNavLog("[LCTime] switcher quarantine hideBegin")
         guard isViewLoaded, let window = coverView.window,
               let root = window.rootViewController?.view else {
             // Nothing else can be quarantined, but the
@@ -1377,6 +1378,7 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// the cards, and is given back only when the switcher
     /// itself is torn down (`tearDown`).
     func endQuarantine() {
+        LCNavLog("[LCTime] switcher quarantine end quarantined=%d", quarantined.count)
         quarantineEnded = true
         guard coverTeardownStarted else {
             quarantineLink?.invalidate(); quarantineLink = nil
@@ -1971,6 +1973,7 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// the ground is the screen going soft as the cards leave it,
     /// not a second picture faded over the first.
     func beginEntrance() {
+        LCNavLog("[LCTime] switcher entrance begin")
         guard entrancePrepared, !entranceBegun else { return }
         entranceBegun = true
         LCNavLog("[LCNav] switcher gestures live: entrance begun, cover %@, stack/swipe/tap answer now",
@@ -2466,6 +2469,7 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// closed, so no picture, card or half-closed app outlives
     /// the window.
     func tearDown() {
+        LCNavLog("[LCTime] switcher controller tearDown")
         // Mid-handoff at the transfer's own dismiss, the
         // overlay, shadow, observer and retain are the
         // handoff still standing in the main window --

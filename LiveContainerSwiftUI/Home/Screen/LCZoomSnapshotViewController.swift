@@ -199,6 +199,7 @@ final class LCZoomCoverState: NSObject, ObservableObject {
     @objc(presentController:sourceID:animated:cardGate:)
     func present(_ controller: LCZoomSnapshotViewController, sourceID: String,
                  animated: Bool, cardGate: Bool) -> Bool {
+        LCNavLog("[LCTime] coverState presentCall animated=%@ liveSwap=%@ cardGate=%@ coverStanding=%@", animated ? "yes" : "no", controller.entranceWasLiveSwap ? "yes" : "no", cardGate ? "yes" : "no", cover == nil ? "no" : "yes")
         guard cover == nil else { return false }
         // An unanimated removal may never call onDismiss at all; its
         // controller was settled by the fallback in `dismissZoom`, and
@@ -239,6 +240,7 @@ final class LCZoomCoverState: NSObject, ObservableObject {
         // State only: SwiftUI presents it (the guest
         // fullScreenCover in HomeScreenPresentation), with
         // the zoom out of the real icon.
+        LCNavLog("[LCTime] coverState presentStateSet generation=%d animated=%@", generation, animated ? "yes" : "no")
         if animated {
             cover = made
         } else {
@@ -252,6 +254,7 @@ final class LCZoomCoverState: NSObject, ObservableObject {
     /// reports it gone, whichever way it went — code, edge swipe, or the
     /// system's own dismissal — so teardown runs exactly once.
     func dismiss(_ controller: LCZoomSnapshotViewController, animated: Bool) -> Bool {
+        LCNavLog("[LCTime] coverState dismissCall animated=%@ standing=%@", animated ? "yes" : "no", cover?.controller === controller ? "yes" : "no")
         guard cover?.controller === controller else { return false }
         if animated {
             cover = nil
@@ -266,6 +269,7 @@ final class LCZoomCoverState: NSObject, ObservableObject {
     /// queue of controllers that left, oldest first — never the cover
     /// currently up, which a late report used to tear down.
     func handleCoverOnDismiss() {
+        LCNavLog("[LCTime] coverState onDismiss queued=%d", awaitingDismiss.count)
         // Entries already reported by identity (the card
         // gate's own report below) claim nothing here: a
         // late onDismiss must not swallow the next cover's.

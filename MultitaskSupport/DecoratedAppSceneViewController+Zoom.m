@@ -49,6 +49,7 @@ static BOOL lc_guestFrameLooksReal(UIView *scene);
 
 @implementation LCZoomPictureSinkWaiter
 - (void)begin {
+    LCNavLogF(@"[LCTime] sinkWait begin");
     self.link = [CADisplayLink displayLinkWithTarget:self
                                             selector:@selector(frame:)];
     [self.link addToRunLoop:NSRunLoop.mainRunLoop
@@ -80,8 +81,10 @@ static BOOL lc_guestFrameLooksReal(UIView *scene);
     // whole wait either way.
     if (!deadline && self.framesSeen % 2 == 1) return;
     if (!deadline && !lc_guestFrameLooksReal(owner.appSceneVC.view)) {
+        LCNavLogF(@"[LCTime] sinkProbe notReal frames=%ld elapsed=%.3f", (long)self.framesSeen, link.timestamp - self.startedAt);
         return;
     }
+    LCNavLogF(@"[LCTime] sinkProbe %@ frames=%ld elapsed=%.3f", deadline ? @"deadline" : @"real", (long)self.framesSeen, link.timestamp - self.startedAt);
     [link invalidate];
     self.link = nil;
     if (deadline) {
@@ -1482,6 +1485,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// The entrance picture sinks once real frames stand under
 /// it (LCZoomPictureSinkWaiter), or at its deadline.
 - (void)lc_sinkCoverPictureAtZoomFinish:(LCZoomSnapshotViewController *)cover {
+    LCNavLogF(@"[LCTime] sinkPicture call coverStanding=%@ interaction=%@ hidden=%@ snapshotHidden=%@ groundUnderLive=%@", self.zoomSnapshotVC == cover && cover ? @"yes" : @"no", self.zoomInteractionInFlight ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no", cover && cover.isSnapshotHidden ? @"yes" : @"no", cover && cover.snapshotIsGroundUnderLive ? @"yes" : @"no");
     if (!cover || self.zoomSnapshotVC != cover
             || self.zoomInteractionInFlight || self.view.hidden
             || cover.isSnapshotHidden
@@ -1489,6 +1493,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         return;
     }
     [cover hideSnapshotAfterLiveRestore];
+    LCNavLogF(@"[LCTime] sinkPicture done lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
 }
 
 /// The app switcher's picture of this window: what comes
@@ -1939,6 +1944,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// live picture and keeps playing wherever it goes, and no
 /// caller may minimize one by reaching this by mistake.
 - (UIView * _Nullable)lc_commitGuestMinimizedCaptureStill:(BOOL)captureStill {
+    LCNavLogF(@"[LCTime] commitMinimized captureStill=%@ maximized=%@ alreadyStanding=%@", captureStill ? @"yes" : @"no", self.isMaximized ? @"yes" : @"no", self.lc_commitStanding ? @"yes" : @"no");
     if (!self.isMaximized) return nil;
     if (self.lc_commitStanding) {
         // Already committed for this leaving: the standing
@@ -2212,7 +2218,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
                   weakVC.entranceWasLiveSwap ? @"yes" : @"no",
                   [MultitaskDockManager shared].windowHostingView.window
                       ? @"yes" : @"no");
+        LCNavLogF(@"[LCTime] coverInWindow adoptBegin viewAlpha=%.2f hidden=%@ lightsAlpha=%.2f lightsHidden=%@", strongSelf.view.alpha, strongSelf.view.hidden ? @"yes" : @"no", strongSelf.lightsView.alpha, strongSelf.lightsView.hidden ? @"yes" : @"no");
         [strongSelf lc_adoptIntoZoomPresentation];
+        LCNavLogF(@"[LCTime] coverInWindow adoptEnd parentIsCover=%@ viewInWindow=%@", strongSelf.parentViewController == weakVC ? @"yes" : @"no", strongSelf.view.window ? @"yes" : @"no");
         strongSelf.view.hidden = NO;
         strongSelf.view.alpha = 1;
         [weakVC keepLiveWindowUnderSnapshot:strongSelf.view];
@@ -2301,6 +2309,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     }
     // No standing hold on open: the hold mounts only on
     // the swaps (down-swap, maximize/restore/snap).
+    LCNavLogF(@"[LCTime] coverPresent request animated=%@ liveSwap=%@ viewAlpha=%.2f lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", animated ? @"yes" : @"no", liveSwap ? @"yes" : @"no", self.view.alpha, self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
     if (![[LCZoomCoverState shared] presentController:vc sourceID:sourceID
                                              animated:animated
                                              cardGate:self.lc_currentZoomFromCard]) {
@@ -2311,8 +2320,10 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // Cleanup stood the window back on the stage plain; that
         // standing (or its absence) is the settled report.
         [self lc_reportOpenStandingOrFailed:@"zoom cover refused, shown plain"];
+        LCNavLogF(@"[LCTime] coverPresent refused");
         return;
     }
+    LCNavLogF(@"[LCTime] coverPresent accepted");
     // A presentation whose completion never lands must not wedge this
     // window: `zoomPresenting` stuck on refuses every later open, which
     // on device is an icon that takes tap after tap and does nothing.
@@ -2346,6 +2357,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// Idempotent by the callers' `zoomPresenting` checks and by
 /// clearing it first here.
 - (void)lc_finishZoomPresentation:(LCZoomSnapshotViewController *)vc {
+    LCNavLogF(@"[LCTime] zoomFinish call presenting=%@ interaction=%@ coverStanding=%@ viewAlpha=%.2f lightsAlpha=%.2f lightsHidden=%@", self.zoomPresenting ? @"yes" : @"no", self.zoomInteractionInFlight ? @"yes" : @"no", self.zoomSnapshotVC == vc && vc ? @"yes" : @"no", self.view.alpha, self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
     // Once only: a real completion landing after the timeout already
     // finished the open must not restore the live scene over a close
     // gesture the user has since begun.
@@ -2357,6 +2369,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // and restore the window under the finger. The spring-back
         // runs this finish; a dismissal cleans up instead.
         self.zoomFinishPending = YES;
+        LCNavLogF(@"[LCTime] zoomFinish deferredInteraction");
         return;
     }
     if (self.zoomSnapshotVC && self.zoomSnapshotVC != vc) {
@@ -2410,6 +2423,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         [[LCZoomPictureSinkWaiter alloc] init];
     sinkWaiter.owner = self;
     sinkWaiter.cover = vc;
+    LCNavLogF(@"[LCTime] zoomFinish sinkWaiterBegin lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
     [sinkWaiter begin];
     // Standing full screen and live again: a guest still wanting
     // landscape (a player left open across a trip home) gets its
@@ -2481,6 +2495,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// touch -- hiding one would cancel it -- but their tint
 /// goes clear, so no band scales along with the cover.
 - (void)lc_beginZoomInteraction {
+    LCNavLogF(@"[LCTime] zoomInteraction began presenting=%@ lightsAlpha=%.2f lightsHidden=%@", self.zoomPresenting ? @"yes" : @"no", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
     if (!self.zoomSnapshotVC) return;
     self.zoomInteractionInFlight = YES;
     // Not mid-entrance: there the picture is the screen being
@@ -2496,6 +2511,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 }
 
 - (void)lc_resumeLiveAfterZoomCancel {
+    LCNavLogF(@"[LCTime] zoomInteraction cancelled presenting=%@ finishPending=%@", self.zoomPresenting ? @"yes" : @"no", self.zoomFinishPending ? @"yes" : @"no");
     self.zoomInteractionInFlight = NO;
     if (!self.zoomSnapshotVC) {
         // No cover stands: the window stays as it stands,
@@ -2576,22 +2592,27 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// update. A newer mount supersedes: its generation is
 /// the standing one and a stale release answers nothing.
 - (NSUInteger)lc_takeStandingForegroundHold {
-    return LCSceneHoldForeground(self.appSceneVC.presenter.scene);
+    NSUInteger generation = LCSceneHoldForeground(self.appSceneVC.presenter.scene);
+    LCNavLogF(@"[LCTime] hold take generation=%lu", (unsigned long)generation);
+    return generation;
 }
 
 - (void)lc_releaseStandingForegroundHold:(NSUInteger)generation
                               afterDelay:(NSTimeInterval)delay {
+    LCNavLogF(@"[LCTime] hold releaseScheduled generation=%lu delay=%.2f", (unsigned long)generation, delay);
     if (!generation) return;
     FBScene *scene = self.appSceneVC.presenter.scene;
     if (!scene) return;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
                                  (int64_t)(delay * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{
+        LCNavLogF(@"[LCTime] hold releaseNow generation=%lu", (unsigned long)generation);
         LCSceneReleaseForegroundHold(scene, generation);
     });
 }
 
 - (BOOL)lc_beginSceneForegroundHold {
+    LCNavLogF(@"[LCTime] syncHold begin");
     BOOL wasIgnoring = self.appSceneVC.shouldIgnoreSceneUpdates;
     self.appSceneVC.shouldIgnoreSceneUpdates = YES;
     [self lc_writeSceneForeground];
@@ -2599,6 +2620,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 }
 
 - (void)lc_endSceneForegroundHold:(BOOL)wasIgnoring {
+    LCNavLogF(@"[LCTime] syncHold end");
     // Re-asserted after the landing, so a background diff
     // the breath queued is overwritten by the foreground
     // the window actually stands in, in the same turn.
@@ -2630,6 +2652,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// a cancelled gesture call it again just to re-front the window.
 - (void)lc_adoptIntoZoomPresentation {
     LCZoomSnapshotViewController *vc = self.zoomSnapshotVC;
+    LCNavLogF(@"[LCTime] adoption call cover=%@ parent=%@ presenting=%@", vc ? @"yes" : @"no", NSStringFromClass(self.parentViewController.class), self.zoomPresenting ? @"yes" : @"no");
     if (!vc) return;
     if (self.parentViewController == vc) {
         // Already this cover's child; its view back inside it too if
@@ -2839,6 +2862,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// playing, uncovered. No resign word, no ack wait, no queue:
 /// a code leaving goes now.
 - (void)lc_dismissZoomAnimated:(BOOL)animated goesHome:(BOOL)goesHome completion:(void (^)(void))completion {
+    LCNavLogF(@"[LCTime] coverDismiss call animated=%@ goesHome=%@ cover=%@ lightsAlpha=%.2f lightsHidden=%@", animated ? @"yes" : @"no", goesHome ? @"yes" : @"no", self.zoomSnapshotVC ? @"yes" : @"no", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
     LCZoomSnapshotViewController *vc = self.zoomSnapshotVC;
     // Going home: the commit posts the minimized word and
     // notes the use, and captures nothing. The shrink below
@@ -2912,6 +2936,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         FBScene *downHoldScene = self.appSceneVC.presenter.scene;
         __weak typeof(self) weakDownSelf = self;
         void (^placeWindow)(void) = ^{
+            LCNavLogF(@"[LCTime] downSwap placeWindow");
             typeof(self) strongSelf = weakDownSelf;
             if (!strongSelf) {
                 // Owner gone: the hold still owes its release.
@@ -2942,9 +2967,12 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             // onto it in this turn, the now-empty cover is hidden so
             // SwiftUI taking its time over the removal shows nothing,
             // and the caller places the window at once.
+            LCNavLogF(@"[LCTime] downSwap hostInWindow cleanupBegin");
             [self lc_cleanupZoomGoesHome:NO];
+            LCNavLogF(@"[LCTime] downSwap hostInWindow cleanupEnd dismissBegin");
             vc.view.hidden = YES;
             [vc dismissZoomAnimated:NO completion:nil];
+            LCNavLogF(@"[LCTime] downSwap hostInWindow dismissEnd");
             placeWindow();
             return;
         }
@@ -2959,6 +2987,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // in the window again.
         UIView *shield = self.view.hidden
             ? nil : [self.view snapshotViewAfterScreenUpdates:NO];
+        LCNavLogF(@"[LCTime] downSwap shieldUp shield=%@ viewHidden=%@", shield ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no");
         if (shield) {
             if (self.view.superview) {
                 shield.frame = [self.view.superview convertRect:self.view.frame toView:window];
@@ -2966,8 +2995,11 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             shield.userInteractionEnabled = NO;
             [window addSubview:shield];
         }
+        LCNavLogF(@"[LCTime] downSwap shieldBranch cleanupBegin");
         [self lc_cleanupZoomGoesHome:NO];
+        LCNavLogF(@"[LCTime] downSwap shieldBranch cleanupEnd dismissBegin");
         [vc dismissZoomAnimated:NO completion:nil];
+        LCNavLogF(@"[LCTime] downSwap shieldBranch dismissEnd settleBegin");
         [self lc_settleZoomSwapShield:shield host:host deadline:CACurrentMediaTime() + 0.35 completion:placeWindow];
         return;
     }
@@ -2979,7 +3011,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // clears any minimized word in cleanup's staying door.
     self.view.hidden = !(animated && goesHome);
     __weak typeof(self) weakSelf = self;
+    LCNavLogF(@"[LCTime] coverDismiss animatedOrNoWindow dismissBegin animated=%@ goesHome=%@", animated ? @"yes" : @"no", goesHome ? @"yes" : @"no");
     [vc dismissZoomAnimated:animated completion:^{
+        LCNavLogF(@"[LCTime] coverDismiss completion goesHome=%@", goesHome ? @"yes" : @"no");
         typeof(self) strongSelf = weakSelf;
         if (strongSelf) [strongSelf lc_cleanupZoomGoesHome:goesHome];
         if (completion) completion();
@@ -3001,6 +3035,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// wedged behind a stage that does not return.
 - (void)lc_settleZoomSwapShield:(UIView *)shield host:(UIView *)host deadline:(NSTimeInterval)deadline completion:(void (^)(void))completion {
     if (host.window || CACurrentMediaTime() >= deadline) {
+        LCNavLogF(@"[LCTime] downSwap shieldDown hostInWindow=%@ deadlineHit=%@", host.window ? @"yes" : @"no", CACurrentMediaTime() >= deadline ? @"yes" : @"no");
         [shield removeFromSuperview];
         // Landed: pin again now the view is really in the
         // window (the standing hold's reassert).
@@ -3043,6 +3078,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// process, state and the last snapshot kept, so tapping the icon again grows
 /// that picture back out.
 - (void)lc_cleanupZoomGoesHome:(BOOL)goesHome {
+    LCNavLogF(@"[LCTime] zoomCleanup begin goesHome=%@ newerCover=%@ parent=%@ viewHidden=%@ viewAlpha=%.2f", goesHome ? @"yes" : @"no", self.zoomSnapshotVC ? @"yes" : @"no", NSStringFromClass(self.parentViewController.class), self.view.hidden ? @"yes" : @"no", self.view.alpha);
     // A newer cover owns this window: this teardown is an old
     // dismissal reporting late (its completion block, an onDismiss, a
     // timeout -- every caller clears zoomSnapshotVC before asking, so
