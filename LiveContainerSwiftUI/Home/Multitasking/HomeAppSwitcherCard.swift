@@ -144,16 +144,21 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
     static let headerHeight: CGFloat = 30
     static let headerGap: CGFloat = 10
 
-    /// What a guest card's face shows, from Settings >
-    /// Appearance: "live", a portal mirroring the guest's
-    /// hosting view, or "still", the standing picture.
-    /// Live until changed: the guest is true background
-    /// and stands whole to be mirrored, while a copy of
-    /// its standing still re-renders black -- the still
-    /// default was the black card, so only an explicit
-    /// "still" asks for it now. Read when a card's face
-    /// is stood, so changing it takes effect the next
-    /// time the cards open.
+    /// The background mode, from Settings > Appearance:
+    /// "live" or "still", live until changed. Both modes
+    /// are true background -- the process runs on, audio
+    /// is never touched, and leaving posts the minimized
+    /// word that pauses video alone (a Control Center
+    /// play is let through by the guest hooks, either
+    /// mode). They differ in the picture: live captures
+    /// no still at the leaving decision, so cards and
+    /// reopen read the live guest through the portal;
+    /// still captures one still there (#267's road) and
+    /// cards and transitions read it. The Objective-C
+    /// half reads the same key in
+    /// `lc_wantsLivePictureMode`. Read at each leaving
+    /// and when a card's face is stood, so switching
+    /// takes effect at the next leaving.
     static let pictureStyleKey = "LCCardPicture"
     static var wantsLivePicture: Bool {
         UserDefaults.standard.string(forKey: pictureStyleKey) != "still"
@@ -720,7 +725,14 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         // it whole inside the card by transform like any
         // guest's; no picture noted leaves the card's plain
         // dark ground.
-        var picture: UIView? = entry.injectedPicture
+        // Live mode: the portal stands first and a handed-in
+        // still is only the fallback where the mirror cannot
+        // be stood -- the transition captures nothing, so
+        // the face and the growth both read the live guest
+        // (video paused at the leaving decision). Still
+        // mode: the handed-in still stands first, whole.
+        var picture: UIView? = Self.wantsLivePicture
+            ? nil : entry.injectedPicture
         if picture != nil { pictureSource = "injected" }
         switch entry.kind {
         case .guest(_, let decorated):
@@ -731,6 +743,9 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
                 picture = portal
                 liveSourceView = source
                 pictureSource = "portal"
+            } else if picture == nil, let injected = entry.injectedPicture {
+                picture = injected
+                pictureSource = "injected"
             } else if picture == nil {
                 if let fresh = Self.freshScenePicture(decorated) {
                     picture = fresh

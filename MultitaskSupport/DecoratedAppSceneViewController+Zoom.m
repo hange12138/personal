@@ -10,6 +10,7 @@
 static const NSTimeInterval LCZoomPresentationWatchdogDelay = 3.0;
 
 static const void *LCPictureWipeBlockedKey = &LCPictureWipeBlockedKey;
+static const void *LCGuestHasStoodKey = &LCGuestHasStoodKey;
 static const void *LCGuestMinimizedSignalKey =
     &LCGuestMinimizedSignalKey;
 
@@ -1233,6 +1234,33 @@ static NSDictionary *lc_launchDefaultDefinition(
     return picture;
 }
 
+/// The background mode (Settings > Appearance, the
+/// `LCCardPicture` key `HomeAppSwitcherCard` reads): live
+/// unless the user picked still. Live: leaving posts the
+/// minimized word (video pauses, audio and the process
+/// run on) and captures no still for the transition --
+/// cards and reopen read the live guest. Still: the
+/// #267 road, one still captured at the leaving decision
+/// and the same word posted. Read at each decision, so
+/// switching modes takes effect at the next leaving.
+static BOOL lc_wantsLivePictureMode(void) {
+    return ![@"still" isEqualToString:
+        [[NSUserDefaults standardUserDefaults]
+            stringForKey:@"LCCardPicture"]];
+}
+
+/// Whether this guest has stood on stage and left by a
+/// minimize commit: the live-mode reopen's proof the
+/// guest is alive behind the shell, where no still was
+/// captured to prove it and the cached tiers would
+/// answer the launch screen as if cold. A fresh window
+/// (cold launch) has never committed, so its launch
+/// picture stands whole.
+- (BOOL)lc_guestHasStood {
+    return [objc_getAssociatedObject(self, LCGuestHasStoodKey)
+        boolValue];
+}
+
 /// Whether a data wipe has retired this window's pictures:
 /// set by `lc_wipeCachedPictures`, standing for the
 /// window's life. The guest process in it still holds the
@@ -1822,9 +1850,20 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// live picture and keeps playing wherever it goes, and no
 /// caller may minimize one by reaching this by mistake.
 - (UIView * _Nullable)lc_commitGuestMinimizedCaptureStill:(BOOL)captureStill {
-    LCNavLogF(@"[LCTime] commitMinimized captureStill=%@ maximized=%@ alreadyStanding=%@", captureStill ? @"yes" : @"no", self.isMaximized ? @"yes" : @"no", self.lc_commitStanding ? @"yes" : @"no");
+    // Live mode: the word alone, no still taken for the
+    // transition. A standing still from an earlier still-
+    // mode leaving is left standing whole -- it is the
+    // tombstone/portal-failure fallback, never refreshed
+    // here. Shield and genie flyers keep reading it as
+    // before; this version does not touch them.
+    BOOL liveMode = lc_wantsLivePictureMode();
+    if (liveMode) captureStill = NO;
+    LCNavLogF(@"[LCTime] commitMinimized captureStill=%@ liveMode=%@ maximized=%@ alreadyStanding=%@", captureStill ? @"yes" : @"no", liveMode ? @"yes" : @"no", self.isMaximized ? @"yes" : @"no", self.lc_commitStanding ? @"yes" : @"no");
     if (!self.isMaximized) return nil;
+    objc_setAssociatedObject(self, LCGuestHasStoodKey, @YES,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (self.lc_commitStanding) {
+        if (liveMode) return nil;
         // Already committed for this leaving: the standing
         // picture answers a capture ask, a copy where the
         // clone is the tier, so no borrower geometry lands
@@ -2059,13 +2098,14 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // grows on the systemBackground ground and the picture stands on
     // the cover when it lands, where the entrance is still
     // growing and no still has taken its place.
+    __block BOOL liveEntrance = NO;
     if (!liveSwap) {
         __weak typeof(self) weakEntranceSelf = self;
         self.lc_deferLaunchPictureRender = YES;
         self.lc_launchPictureLateBlock = ^(UIView *picture) {
             typeof(self) strongSelf = weakEntranceSelf;
             LCZoomSnapshotViewController *cover = strongSelf.zoomSnapshotVC;
-            if (!strongSelf || !strongSelf.zoomPresenting
+            if (liveEntrance || !strongSelf || !strongSelf.zoomPresenting
                 || strongSelf.zoomInteractionInFlight
                 || !cover || cover.entranceWasLiveSwap
                 || !cover.isSnapshotHidden) return;
@@ -2074,6 +2114,22 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         };
     }
     UIView *snapshot = liveSwap ? nil : [self lc_cachedCoverPicture];
+    // Live mode, guest alive (it has stood and left by a
+    // commit; a cold window has not, and its launch
+    // screen stands whole): no entrance picture -- the
+    // live window adopted at cover-in-window is the
+    // picture the zoom grows, as in a live swap. The
+    // cached tier stands only where the guest cannot be
+    // read live: cold, wiped, or no scene at a usable
+    // size.
+    if (!liveSwap && lc_wantsLivePictureMode()
+        && [self lc_guestHasStood]
+        && ![self lc_pictureWipeBlocked]
+        && self.appSceneVC.view.bounds.size.width >= 8
+        && self.appSceneVC.view.bounds.size.height >= 8) {
+        liveEntrance = YES;
+        snapshot = nil;
+    }
     self.lc_deferLaunchPictureRender = NO;
     self.lc_launchPictureLateBlock = nil;
 

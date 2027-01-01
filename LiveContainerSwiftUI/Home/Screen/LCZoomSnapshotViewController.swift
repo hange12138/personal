@@ -793,7 +793,15 @@ final class LCZoomSnapshotViewController: UIViewController {
         // nothing under the cards' quarantine pictures black
         // over it. No standing tier, the card stands plain.
         decorated.lc_minimizeGuestForSwitcher()
-        let picture = decorated.lc_takeSwitcherPicture()
+        // Live mode hands the front card no still: its face
+        // is the portal mirror, and growth takes the second
+        // portal from there. Still mode hands the captured
+        // still whole, the #267 road. A portal that cannot
+        // stand falls back to the standing still in the
+        // card itself, so nothing is lost by not handing
+        // one in here.
+        let picture = HomeAppSwitcherCard.wantsLivePicture
+            ? nil : decorated.lc_takeSwitcherPicture()
         let cardPicture = (picture?.bounds.width ?? 0) >= 8 && (picture?.bounds.height ?? 0) >= 8
             ? picture : nil
         // This instant whole, cover mid-swipe and desktop around

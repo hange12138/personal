@@ -34247,19 +34247,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Card Picture"
+            "value": "Background Mode"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "卡片画面"
+            "value": "后台模式"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "卡片畫面"
+            "value": "後台模式"
           }
         }
       }
@@ -34313,19 +34313,19 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live mirrors what the app is showing right now, so video and animation keep moving in the card; if an app cannot be mirrored, its still picture is used instead. Still is one picture taken as you leave the app. Built-in pages like Settings and Sources, and apps that were already closed and only kept their card, stay still."
+            "value": "Both modes keep the app running in the background, audio included; leaving an app pauses its video, and opening it resumes. Live takes no picture as you leave: multitask cards and reopening show the app itself, mirrored live, and only fall back to a still picture if an app cannot be mirrored. Still takes one picture as you leave, and cards and transitions use that picture. Built-in pages like Settings and Sources, and apps that were already closed and only kept their card, stay still."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "活画面直接映出 app 现在的画面，视频和动画会在卡片里继续动；映不出来的 app 会自动用回静止画面。静止画面是离开 app 时拍下的一张图。设置、来源这类内置页，还有已经被关掉、只留着卡片的 app，还是静止画面。"
+            "value": "两种模式 app 都在后台继续运行，声音不停；离开 app 时视频自动暂停，打开自动播放。活画面离开时不拍图，多任务卡片和重新打开都是 app 本身的实时画面，映不出来的 app 才用回静止图。静止画面离开时拍一张图，卡片和过渡都用这张图。设置、来源这类内置页，还有已经被关掉、只留着卡片的 app，还是静止画面。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "活畫面直接映出 app 現在的畫面，影片和動畫會在卡片裡繼續動；映不出來的 app 會自動用回靜止畫面。靜止畫面是離開 app 時拍下的一張圖。設定、來源這類內置頁，還有已經被關掉、只留著卡片的 app，還是靜止畫面。"
+            "value": "兩種模式 app 都在後台繼續運行，聲音不停；離開 app 時影片自動暫停，打開自動播放。活畫面離開時不拍圖，多任務卡片和重新打開都是 app 本身的即時畫面，映不出來的 app 才用回靜止圖。靜止畫面離開時拍一張圖，卡片和過渡都用這張圖。設定、來源這類內置頁，還有已經被關掉、只留著卡片的 app，還是靜止畫面。"
           }
         }
       }

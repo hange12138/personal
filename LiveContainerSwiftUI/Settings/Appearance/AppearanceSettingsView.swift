@@ -81,12 +81,12 @@ struct AppearanceSettingsView: View {
     @AppStorage(HomeAppSwitcherViewController.cardStyleKey)
     private var cardStyle = "stacked"
 
-    /// What a multitask card shows: a live mirror of the
-    /// app as it stands now, or the still picture taken
-    /// when it was left. Live until changed -- the app is
-    /// true background and stands whole to be mirrored,
-    /// and a copy of its still re-renders black; a card
-    /// that cannot be mirrored falls back to its still.
+    /// The background mode: live or still, live until
+    /// changed. Both keep the app running (audio too)
+    /// and pause video on leaving; live captures no
+    /// still and cards/reopen read the live guest,
+    /// still captures one still at the leaving decision
+    /// and cards/transitions read it.
     @AppStorage(HomeAppSwitcherCard.pictureStyleKey)
     private var cardPicture = "live"
 
