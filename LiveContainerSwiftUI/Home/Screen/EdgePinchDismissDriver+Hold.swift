@@ -322,7 +322,7 @@ extension EdgePinchDismissDriver {
                                         to: last.point) / dt)
                          / shrinkSpan(edge: edge, width: width,
                                       height: max(window.bounds.height, 320)))
-                * shrinkPerWidth
+                * shrinkPerWidth(for: edge)
         }
         let delta = travel - armedTravel
         // The ordinary release's line, whole: fast at the

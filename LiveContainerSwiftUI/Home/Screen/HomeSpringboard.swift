@@ -43,6 +43,10 @@ struct HomeSpringboard: View {
     /// Low Power Mode: the pages sink behind search unblurred
     /// rather than redrawing a whole-page blur each frame.
     @State private var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    /// The bottom deferral's toggle, observed so a spring-
+    /// back's re-declaration (`resetDeferral`) re-renders
+    /// the declaration below .bottom -> [] -> .bottom.
+    @ObservedObject private var coverState = LCZoomCoverState.shared
 
     private var searchBlurRadius: CGFloat {
         guard searchBackdropStyle == .pageBlur, !isLowPower else { return 0 }
@@ -130,7 +134,8 @@ struct HomeSpringboard: View {
                 // on, the first bottom swipe is the desktop's
                 // (into the cards, as the left edge's is);
                 // off, nothing is declared.
-                .defersSystemGestures(on: LCBottomSwipeHome.isEnabled ? .bottom : [])
+                .defersSystemGestures(on: LCBottomSwipeHome.isEnabled
+                    && !coverState.deferralSuspended ? .bottom : [])
         }
         .frame(width: metrics.size.width, height: metrics.size.height)
         .coordinateSpace(.named(HomeDesign.coordinateSpace))

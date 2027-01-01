@@ -312,7 +312,19 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                     && !edgePans.contains(where: { $0 === recognizer })
                     && !boundPans.contains(recognizer) {
                     boundPans.add(recognizer)
-                    for pan in edgePans { recognizer.require(toFail: pan) }
+                    // The bottom pan only where its switch
+                    // stands on: a pan required to fail by a
+                    // recognizer that can never receive the
+                    // touch (switch off, or a cover standing
+                    // over the desktop) waits on a failure
+                    // nobody delivers -- the scroll and
+                    // dismissal pans of the cover above all.
+                    // The delegate's live answer below covers
+                    // a switch flipped after this walk.
+                    for pan in edgePans
+                    where !pan.isBottom || LCBottomSwipeHome.isEnabled {
+                        recognizer.require(toFail: pan)
+                    }
                 }
                 for subview in view.subviews { walk(subview) }
             }
@@ -419,7 +431,18 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
         /// waits on it.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            otherGestureRecognizer is UIPanGestureRecognizer
+            // Only a door that could receive this touch
+            // makes anybody wait: gated off (a cover up, a
+            // folder open) or the bottom switch off, this
+            // pan never receives, and a requirement standing
+            // on it is a wait with no failure coming -- the
+            // cover's own pans dead under it.
+            guard isEligible else { return false }
+            if let pan = gestureRecognizer as? EdgePan, pan.isBottom,
+               !LCBottomSwipeHome.isEnabled {
+                return false
+            }
+            return otherGestureRecognizer is UIPanGestureRecognizer
                 && !edgePans.contains(where: { $0 === otherGestureRecognizer })
         }
 
@@ -445,6 +468,12 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                 updatePeek(gesture, in: window)
             case .ended:
                 guard activePan === gesture else { return }
+                // As the cancelled door below: the spent
+                // bottom deferral re-declared for the next
+                // swipe up, cards or no cards.
+                if gesture.isBottom {
+                    LCZoomCoverState.shared.resetDeferral()
+                }
                 cancelDwell()
                 let armed = holdArmed
                 holdArmed = false
@@ -506,6 +535,13 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                 }
             case .cancelled, .failed:
                 guard activePan === gesture else { return }
+                // The bottom deferral is one swipe deep: a
+                // cancelled bottom hand spent it, and the
+                // next swipe up must be this door's again,
+                // not the system's home gesture.
+                if gesture.isBottom {
+                    LCZoomCoverState.shared.resetDeferral()
+                }
                 cancelDwell()
                 if peekUp { peekUp = false; HomeAppSwitcher.cancelPeek() }
                 HomeWallpaperLayer.setDesktopBlur(false, duration: 0.24)

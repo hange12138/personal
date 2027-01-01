@@ -7,10 +7,9 @@ import Foundation
 
 /// Which rim a dismissal swipe came in from. Left and right
 /// are the standing edges, guest and built-in screen alike;
-/// bottom is the experimental swipe up from the bottom rim,
-/// a maximized guest's alone (see `LCBottomSwipeHome`) -- no
-/// built-in screen claims it, and the entrance's window-edge
-/// door does not either.
+/// bottom is the experimental swipe up from the bottom rim
+/// (see `LCBottomSwipeHome`), claimed by a maximized guest's
+/// strip and by a built-in screen's driver alike.
 enum LCEdgeSide {
     case left, right, bottom
 
@@ -28,17 +27,18 @@ enum LCEdgeSide {
 
 /// Settings > Appearance > Bottom Swipe Home (Experimental),
 /// off until turned on. On, a maximized guest gets a bottom
-/// sensor strip beside its two edge strips and its cover
-/// defers the bottom system gesture, so a swipe up from the
-/// bottom rim drives the same dismissal the edges drive --
-/// fast home, slow (or paused) into the cards, the one
-/// release reading whole. Off, no bottom strip is made and
-/// no deferral is declared: the maximized guest stands
-/// exactly as it did before the switch existed. Read where
-/// a cover's strips are made and where its deferral is
-/// asked, never per frame; a change lands on the next
-/// maximized open, which is where Settings is left from
-/// anyway.
+/// sensor strip beside its two edge strips, a built-in
+/// screen's driver claims the bottom rim by place, the
+/// desktop's own bottom door stands, and every one of those
+/// surfaces defers the bottom system gesture, so a swipe up
+/// from the bottom rim drives the same dismissal the edges
+/// drive -- fast home, slow (or paused) into the cards, the
+/// one release reading whole. Off, no bottom strip is made,
+/// no bottom claim is taken and no deferral is declared:
+/// every surface stands exactly as it did before the switch
+/// existed. Read where a cover's strips are made, where a
+/// touch lands and where a deferral is asked, never per
+/// frame.
 enum LCBottomSwipeHome {
     static let settingKey = "LCBottomSwipeHomeEnabled"
 

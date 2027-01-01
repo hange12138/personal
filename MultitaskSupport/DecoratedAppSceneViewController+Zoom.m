@@ -13,16 +13,31 @@ static const void *LCPictureWipeBlockedKey = &LCPictureWipeBlockedKey;
 static const void *LCGuestMinimizedSignalKey =
     &LCGuestMinimizedSignalKey;
 
-/// Waits for real composited frames before the entrance
-/// picture sinks: two display-link frames past the finish,
-/// then a CATransaction completion, so the live window's
-/// frame has actually been presented under the picture --
-/// runloop hops proved nothing about presentation and the
-/// sink still exposed the ground (the reopen white flash).
-/// A 0.5s deadline forces the sink where frames stall, and
-/// a gesture, dismissal or newer cover stands it down
-/// whole. The link retains this waiter and the waiter the
-/// link; invalidating breaks the pair either way out.
+/// Whether the guest scene is showing a real frame, judged
+/// on a 16x16 downsample of its snapshot: some sampled
+/// pixel plainly dark and some plainly light. A uniform
+/// white or black ground -- the frame not yet arrived, a
+/// decoder's first black -- answers NO; a real interface,
+/// a white page with its text, a dark video with its
+/// picture, answers YES. Defined beside the picture
+/// probes below; the sink waiter is its one caller.
+static BOOL lc_guestFrameLooksReal(UIView *scene);
+
+/// Waits for a real guest frame before the entrance
+/// picture sinks: two display-link frames past the finish
+/// at the least, then the probe above asked every other
+/// frame, and only a frame that looks real lets the
+/// picture sink (through a CATransaction completion, so
+/// the frame has actually been presented under it).
+/// Frames alone proved nothing -- two frames of white
+/// ground composited fine and the sink still exposed it
+/// (the reopen white flash). A 0.5s deadline forces the
+/// sink where no real frame comes (a guest whose first
+/// frame is honestly uniform white or black waits that
+/// long and no longer), and a gesture, dismissal or newer
+/// cover stands it down whole. The link retains this
+/// waiter and the waiter the link; invalidating breaks
+/// the pair either way out.
 @interface LCZoomPictureSinkWaiter : NSObject
 @property(nonatomic, weak) DecoratedAppSceneViewController *owner;
 @property(nonatomic, weak) LCZoomSnapshotViewController *cover;
@@ -52,9 +67,17 @@ static const void *LCGuestMinimizedSignalKey =
     self.framesSeen++;
     BOOL deadline = link.timestamp - self.startedAt >= 0.5;
     if (self.framesSeen < 2 && !deadline) return;
+    // The real-frame probe, every other frame past the
+    // first two: a snapshot per display frame is work the
+    // entrance does not need, and the deadline bounds the
+    // whole wait either way.
+    if (!deadline && self.framesSeen % 2 == 1) return;
+    if (!deadline && !lc_guestFrameLooksReal(owner.appSceneVC.view)) {
+        return;
+    }
     [link invalidate];
     self.link = nil;
-    if (deadline && self.framesSeen < 2) {
+    if (deadline) {
         [owner lc_sinkCoverPictureAtZoomFinish:cover];
         return;
     }
@@ -622,6 +645,45 @@ static BOOL lc_pictureIsBlank(UIView *picture) {
         if (pixels[i] > 0) return NO;
     }
     return YES;
+}
+
+/// The sink waiter's probe (declared at the waiter): the
+/// scene pictured by the render server -- a remote layer
+/// will not draw into a context of ours, but its snapshot
+/// will -- drawn down to 16x16 and read for a plainly
+/// dark pixel and a plainly light one, both opaque. No
+/// snapshot, no bounds, a probe that will not draw: not
+/// real, and the waiter's deadline answers instead.
+static BOOL lc_guestFrameLooksReal(UIView *scene) {
+    if (!lc_pictureIsUsable(scene) || scene.hidden
+            || scene.alpha < 0.1 || !scene.window) {
+        return NO;
+    }
+    UIView *snapshot = [scene snapshotViewAfterScreenUpdates:NO];
+    if (!lc_pictureIsUsable(snapshot)) return NO;
+    enum { kProbe = 16 };
+    uint8_t pixels[kProbe * kProbe * 4] = {0};
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(
+        pixels, kProbe, kProbe, 8, kProbe * 4, space,
+        kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!context) return NO;
+    CGContextScaleCTM(context,
+                      kProbe / snapshot.bounds.size.width,
+                      kProbe / snapshot.bounds.size.height);
+    [snapshot.layer renderInContext:context];
+    CGContextRelease(context);
+    BOOL hasDark = NO, hasLight = NO;
+    for (size_t i = 0; i + 3 < sizeof(pixels); i += 4) {
+        if (pixels[i + 3] < 200) continue;
+        uint8_t brightest = MAX(pixels[i],
+                                MAX(pixels[i + 1], pixels[i + 2]));
+        if (brightest < 240) hasDark = YES;
+        if (brightest > 15) hasLight = YES;
+        if (hasDark && hasLight) return YES;
+    }
+    return NO;
 }
 
 /// A copy of a standing picture the cover or a card may own:
@@ -2319,12 +2381,12 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     [self lc_restoreLiveParts];
     self.view.hidden = NO;
     self.view.alpha = 1;
-    // The entrance picture sinks only once real frames
-    // have been presented under it (see
-    // LCZoomPictureSinkWaiter): two display-link frames and
-    // a transaction completion, deadline-forced at 0.5s,
-    // standing down whole for a gesture, dismissal or
-    // newer cover.
+    // The entrance picture sinks only once a real guest
+    // frame stands under it (see LCZoomPictureSinkWaiter):
+    // two display-link frames at the least, then the
+    // downsampled probe until the frame is neither white
+    // nor black ground, deadline-forced at 0.5s, standing
+    // down whole for a gesture, dismissal or newer cover.
     LCZoomPictureSinkWaiter *sinkWaiter =
         [[LCZoomPictureSinkWaiter alloc] init];
     sinkWaiter.owner = self;
@@ -2466,6 +2528,51 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     [self lc_clearGuestMinimizedForStaying];
 }
 
+/// The smallest foreground hold over a reparent breath
+/// (adoption into the cover, the down-swap's return to
+/// the stage): the guest scene is told foreground, no
+/// deactivation reasons, before the window leaves its
+/// parent and again the moment it lands in the new one,
+/// and our own scene updates stand ignored between the
+/// two. The breath itself -- view out of one hierarchy,
+/// into another, a hosting controller watching appearance
+/// -- is what earned the guest a background diff and the
+/// flash that came with it: resign, a white or black
+/// frame, become active again, all for a window that
+/// never left the glass. The hold writes through the
+/// scene directly, the same door
+/// `setBackgroundNotificationEnabled:` writes its
+/// foreground through, because the wrapper above it
+/// never reaches the scene on the hosting path. Returns
+/// the ignore flag as it stood, for the release to
+/// restore whole (picture in picture's standing ignore
+/// is not this hold's to clear). Synchronous breath,
+/// synchronous release: nothing is left standing.
+- (BOOL)lc_beginSceneForegroundHold {
+    BOOL wasIgnoring = self.appSceneVC.shouldIgnoreSceneUpdates;
+    self.appSceneVC.shouldIgnoreSceneUpdates = YES;
+    [self lc_writeSceneForeground];
+    return wasIgnoring;
+}
+
+- (void)lc_endSceneForegroundHold:(BOOL)wasIgnoring {
+    // Re-asserted after the landing, so a background diff
+    // the breath queued is overwritten by the foreground
+    // the window actually stands in, in the same turn.
+    [self lc_writeSceneForeground];
+    self.appSceneVC.shouldIgnoreSceneUpdates = wasIgnoring;
+}
+
+- (void)lc_writeSceneForeground {
+    @try {
+        [self.appSceneVC.presenter.scene updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
+            settings.foreground = YES;
+            settings.deactivationReasons = 0;
+        }];
+    } @catch (NSException *exception) {
+    }
+}
+
 /// The live window has to sit above the snapshot the system is presenting,
 /// and the only legal place above a presented controller's picture is inside
 /// that controller. Moving the whole window host into the UIWindow instead —
@@ -2487,9 +2594,11 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // anything took the view out on its own (an exit path removes
         // the view and leaves the containment standing).
         if (self.view.superview != vc.view) {
+            BOOL hold = [self lc_beginSceneForegroundHold];
             [self.view removeFromSuperview];
             if (!CGRectIsEmpty(vc.view.bounds)) self.view.frame = vc.view.bounds;
             [vc.view addSubview:self.view];
+            [self lc_endSceneForegroundHold:hold];
             if (self.zoomPresenting) {
                 [vc keepLiveWindowUnderSnapshot:self.view];
             }
@@ -2523,12 +2632,20 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     if (parent && ![parent isKindOfClass:LCZoomSnapshotViewController.class]) {
         self.zoomStageParent = parent;
     }
+    // The reparent breath under the foreground hold: the
+    // guest is told nothing about a move that never took
+    // it off the glass.
+    BOOL hold = [self lc_beginSceneForegroundHold];
     [self lc_detachFromParentViewController];
-    if (self.parentViewController) return; // never addChild over a standing parent
+    if (self.parentViewController) {
+        [self lc_endSceneForegroundHold:hold];
+        return; // never addChild over a standing parent
+    }
     [vc addChildViewController:self];
     if (!CGRectIsEmpty(vc.view.bounds)) self.view.frame = vc.view.bounds;
     self.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [vc.view addSubview:self.view];
+    [self lc_endSceneForegroundHold:hold];
     if (self.zoomPresenting) {
         // Entrance: under the picture, over the opaque ground,
         // rendering while the zoom grows. The finish sinks
@@ -2540,10 +2657,6 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // of a retain cycle when a window really closes); this window never left
     // the stage, so it goes straight back.
     self.appSceneVC.delegate = self;
-    // No foreground write here: adoption only ever lands with
-    // the cover in a window (onCoverInWindow, or the finish's
-    // safety call), and the scene settings stand as the system
-    // leaves them, as official LiveContainer leaves them.
     LCNavLogF(@"[LCNav] timing adoption coverInWindow=%@ hostInWindow=%@",
               vc.view.window ? @"yes" : @"no",
               [MultitaskDockManager shared].windowHostingView.window
@@ -2631,9 +2744,19 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         self.zoomStageParent = nil;
         return;
     }
+    // The down-swap's reparent breath under the foreground
+    // hold, as adoption's: staying visible (a small
+    // window, a half, picture in picture) the guest never
+    // leaves the glass and is told nothing. Going home
+    // stands hidden by here and takes no hold -- its
+    // minimized word is the truth and no foreground write
+    // may fight it.
+    BOOL holdStanding = parentIsCover && !self.view.hidden;
+    BOOL hold = holdStanding ? [self lc_beginSceneForegroundHold] : NO;
     [self lc_detachFromParentViewController];
     self.zoomStageParent = nil;
     if (self.parentViewController) {
+        if (holdStanding) [self lc_endSceneForegroundHold:hold];
         // The detachment did not take; adding a child or its view
         // anywhere from here is the crash itself, so nothing is added.
         LCNavLogF(@"[LCNav] zoom return: window still parented after detach, left detached");
@@ -2658,6 +2781,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     [host addSubview:self.view];
     [self didMoveToParentViewController:stage];
     self.appSceneVC.delegate = self;
+    if (holdStanding) [self lc_endSceneForegroundHold:hold];
 }
 
 /// The one way a zoom presentation comes down by code. `goesHome` leaves the
@@ -2728,13 +2852,14 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // nothing to run twice). Cleanup cannot re-enter this: the
         // snapshot controller was cleared above, so anything it calls
         // that asks for a dismissal finds no presentation.
-        // No foreground hold and no pin: a diff the re-parenting
-        // earns is the system's own, as official LiveContainer
-        // leaves it, and the minimized word is cleared by
-        // cleanup's staying door, so video keeps playing in the
-        // small window. The placement's first frame sync skips
-        // the resize debounce, so the guest is told its new size
-        // in the turn the frame starts moving.
+        // The re-parenting breath stands under the smallest
+        // foreground hold (lc_returnToStageFromZoom), so the
+        // move earns the guest no background diff; the
+        // minimized word is cleared by cleanup's staying
+        // door, so video keeps playing in the small window.
+        // The placement's first frame sync skips the resize
+        // debounce, so the guest is told its new size in the
+        // turn the frame starts moving.
         __weak typeof(self) weakDownSelf = self;
         void (^placeWindow)(void) = ^{
             typeof(self) strongSelf = weakDownSelf;
@@ -2749,22 +2874,41 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             // the settled report for an open this swap superseded.
             [strongSelf lc_reportOpenStandingOrFailed:@"zoom swapped down, window placed"];
         };
-        // The cover is UIKit `.overFullScreen`: the stage
-        // never left the window, so the live window moves
-        // back onto it in this turn, the now-empty cover
-        // is hidden so its dismissal shows nothing, and
-        // the caller places the window at once. No shield
-        // and no polling for a stage return — under the
-        // old SwiftUI cover that gap, and the still that
-        // shielded it without its traffic lights, was the
-        // maximize-to-small flash.
+        UIView *host = [MultitaskDockManager shared].windowHostingView;
+        BOOL hostInWindow = host.window != nil;
         LCNavLogF(@"[LCNav] timing downSwap hostInWindow=%@",
-                  [MultitaskDockManager shared].windowHostingView.window
-                      ? @"yes" : @"no");
+                  hostInWindow ? @"yes" : @"no");
+        if (hostInWindow) {
+            // The stage never left the window: the live window moves
+            // onto it in this turn, the now-empty cover is hidden so
+            // SwiftUI taking its time over the removal shows nothing,
+            // and the caller places the window at once.
+            [self lc_cleanupZoomGoesHome:NO];
+            vc.view.hidden = YES;
+            [vc dismissZoomAnimated:NO completion:nil];
+            placeWindow();
+            return;
+        }
+        // A full-screen cover took the presenter — stage and all — out
+        // of the window, so the stage only returns when SwiftUI takes
+        // the cover down. A copy of the standing picture, where
+        // one stands, shields that gap; where none does, no
+        // shield and nothing captured for one. The live window
+        // is put back on the stage in this same turn, and the
+        // shield comes down the moment the stage is in the
+        // window again.
+        UIView *shield = self.view.hidden
+            ? nil : [self lc_standingPictureCopy];
+        if (shield) {
+            if (self.view.superview) {
+                shield.frame = [self.view.superview convertRect:self.view.frame toView:window];
+            }
+            shield.userInteractionEnabled = NO;
+            [window addSubview:shield];
+        }
         [self lc_cleanupZoomGoesHome:NO];
-        vc.view.hidden = YES;
         [vc dismissZoomAnimated:NO completion:nil];
-        placeWindow();
+        [self lc_settleZoomSwapShield:shield host:host deadline:CACurrentMediaTime() + 0.35 completion:placeWindow];
         return;
     }
     // Going home, or a down-swap with no window to swap in.
@@ -2789,6 +2933,39 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             [strongSelf lc_reportOpenStandingOrFailed:@"zoom dismissed down, window placed"];
         }
     }];
+}
+
+/// The stage coming back under a dismissed full-screen cover, watched a
+/// frame at a time: the snapshot shield comes down and the
+/// caller's completion runs — once, here or at the deadline, never
+/// wedged behind a stage that does not return.
+- (void)lc_settleZoomSwapShield:(UIView *)shield host:(UIView *)host deadline:(NSTimeInterval)deadline completion:(void (^)(void))completion {
+    if (host.window || CACurrentMediaTime() >= deadline) {
+        [shield removeFromSuperview];
+        if (completion) completion();
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    // Asked again next runloop turn, not 16ms later: the stage
+    // returns when SwiftUI takes the cover down, and a fixed
+    // frame-length sleep after that moment was dead time in
+    // front of the shrink animation -- up to a whole frame of
+    // the window standing still after everything was ready.
+    // Each turn yields the main queue whole, so the dismissal
+    // that returns the stage is never starved by the asking,
+    // and the common case lands a turn after the stage does.
+    // The bound is a deadline, not a turn count: turns can
+    // pass faster than frames, and the wait this replaces
+    // was 20 x 16ms of wall time.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        typeof(self) strongSelf = weakSelf;
+        if (!strongSelf) {
+            [shield removeFromSuperview];
+            if (completion) completion();
+            return;
+        }
+        [strongSelf lc_settleZoomSwapShield:shield host:host deadline:deadline completion:completion];
+    });
 }
 
 /// Closes through the system: the picture shrinks into the icon, the same

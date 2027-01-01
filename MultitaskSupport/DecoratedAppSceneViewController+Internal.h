@@ -336,7 +336,7 @@ static const char *LCWindowTouchedNotificationPrefix = LC_WINDOW_TOUCHED_NOTIFIC
 static const CGFloat LCZoomEdgeStripWidth = 16;
 // How far up from the bottom rim the bottom swipe's
 // sensor reaches at least, where its switch is on (see
-// LCBottomSwipeHome in Swift, on unless turned off): the
+// LCBottomSwipeHome in Swift, off until turned on): the
 // home-indicator rim itself. The layout takes the taller
 // of this and the window's bottom safe-area inset, so a
 // thumb starting on the indicator -- whose contact centre

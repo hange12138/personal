@@ -568,6 +568,20 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
     var zoomTuning = HomeZoomAnimationSettings.defaults
     var shrinkPerWidth: CGFloat { zoomTuning.shrinkPerWidth }
 
+    /// The shrink this edge actually rides. The bottom
+    /// swipe's span is the height (the directional shrink:
+    /// top pinned, bottom edge under the finger), so at
+    /// the edges' own rate a 200-point pull only reached
+    /// scale ~0.77 where an edge pull reaches ~0.5 -- the
+    /// picture barely shrank and the system's finish
+    /// threshold was never plainly crossed, which read as
+    /// the swipe not triggering. Half again as fast from
+    /// the bottom; the release line is hand speed either
+    /// way (`decisionVelocity` divides it back out).
+    func shrinkPerWidth(for edge: LCEdgeSide) -> CGFloat {
+        edge == .bottom ? shrinkPerWidth * 1.5 : shrinkPerWidth
+    }
+
     /// A pinch velocity as the release line is tuned against
     /// it, through the default shrink. The hand that closes is
     /// the same hand whatever the slider says, so slowing the
@@ -581,8 +595,11 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         // must not quietly demand a faster bottom hand.
         var spanRatio: CGFloat = 1
         if startEdge == .bottom, let window {
+            // Per height and half again as fast (see
+            // `shrinkPerWidth(for:)`): both divided back
+            // out, so the line stays hand speed.
             spanRatio = max(window.bounds.height, 320)
-                / max(window.bounds.width, 320)
+                / max(window.bounds.width, 320) / 1.5
         }
         return velocity * spanRatio
             * HomeZoomAnimationSettings.defaultShrinkPerWidth / shrinkPerWidth
@@ -1005,7 +1022,25 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         } else {
             let width = window.bounds.width
             let edgeWidth: CGFloat = 34
-            if point.x <= edgeWidth || entranceEdge == .left {
+            // The bottom rim, built-in screens included:
+            // Settings, Sources and an AddOn page swipe up
+            // into the cards (or home) through this same
+            // driver, where the switch is on. No strip
+            // stands here -- host views take the touch and
+            // this window driver is offered it -- so the
+            // claim is by place, as the edges' is: the
+            // bottom rim between the corners, the corners
+            // staying the pair's exactly as a guest's
+            // strips leave them. Without this branch a
+            // bottom touch mid-screen claimed nothing and
+            // the swipe up in a built-in page was dead
+            // whole, deferral or no deferral.
+            if LCBottomSwipeHome.isEnabled,
+               point.y >= window.bounds.height - edgeWidth,
+               point.x > edgeWidth, point.x < width - edgeWidth {
+                onBindSystemPans?(window)
+                startEdge = .bottom
+            } else if point.x <= edgeWidth || entranceEdge == .left {
                 if logicalPushBlocksLeftEdge {
                     if LCSharedUtils.diagnosticLogEnabled() {
                         LCNavLog("[LCNav] driver left edge refused label=%@ x=%.0f: logical push standing (queued or pushed), mirror depth=%d",
@@ -1510,9 +1545,15 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             // could begin this driver inside the 45ms before
             // its second finger lands.
             let guestStripTouch = claimsOnlyStrips && !acceptsWindowEdges
+            // Travel along this edge's own axis: read as
+            // |dx| whole, a bottom swipe's dx stays near
+            // zero however plainly it travels up, so it
+            // always waited the gate out where an edge
+            // swipe plainly across begins at once.
+            let axisTravel = abs(outwardTravel(edge: edge, from: startPoint, to: point))
             if !guestStripTouch,
                time - startTimestamp < 0.045
-                && abs(dx) < (startOverSectionIndex ? 10 : 16) {
+                && axisTravel < (startOverSectionIndex ? 10 : 16) {
                 currentTranslation = CGPoint(x: dx * zoomTuning.followRatio,
                                          y: dy * zoomTuning.followRatio)
                 return .gated
@@ -1532,7 +1573,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         // Constant, modest shrink: the screen follows the finger through the
         // translation, and the pivot adds a steady fraction of opposite-side
         // drift for the whole swipe.
-        currentScale = max(zoomTuning.minimumScale, 1 - travel / shrinkSpan(edge: edge, width: width, height: height) * shrinkPerWidth)
+        currentScale = max(zoomTuning.minimumScale, 1 - travel / shrinkSpan(edge: edge, width: width, height: height) * shrinkPerWidth(for: edge))
         // The system applies the shrink around the pivot and then adds the
         // translation. Left unbounded, translation + pivot push the whole
         // screen off the display halfway through a long swipe, which also
@@ -1559,7 +1600,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                                         to: last.point)
             let dt = CGFloat(last.time - first.time)
             let speed = outward / dt
-            currentVelocity = -(speed / shrinkSpan(edge: edge, width: width, height: height)) * shrinkPerWidth
+            currentVelocity = -(speed / shrinkSpan(edge: edge, width: width, height: height)) * shrinkPerWidth(for: edge)
         } else {
             currentVelocity = 0
         }
@@ -1956,7 +1997,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                     let outwardDelta = outwardTravel(edge: edge,
                                                      from: first.point,
                                                      to: last.point)
-                    currentVelocity = -((outwardDelta / dt) / shrinkSpan(edge: edge, width: width, height: height)) * shrinkPerWidth
+                    currentVelocity = -((outwardDelta / dt) / shrinkSpan(edge: edge, width: width, height: height)) * shrinkPerWidth(for: edge)
                     releaseVelocity = currentVelocity
                 } else {
                     // One point, or a span too short to
@@ -1965,7 +2006,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                     currentVelocity = 0
                     releaseVelocity = 0
                 }
-                currentScale = max(zoomTuning.minimumScale, 1 - travel / shrinkSpan(edge: edge, width: width, height: height) * shrinkPerWidth)
+                currentScale = max(zoomTuning.minimumScale, 1 - travel / shrinkSpan(edge: edge, width: width, height: height) * shrinkPerWidth(for: edge))
                 let pivotPoint = pivot(for: edge, width: width, height: height)
                 currentTranslation = fittedTranslation(
                     dx: dx, dy: dy, scale: currentScale,
@@ -2078,7 +2119,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                         // currentVelocity = -(speed/width)*shrink
                         // at -2.5 is speed 2.5*width/shrink.
                         let forcedSpeed = 2.5 * shrinkSpan(edge: edge, width: width, height: height)
-                            / max(zoomTuning.shrinkPerWidth, 0.01)
+                            / max(shrinkPerWidth(for: edge), 0.01)
                         switch edge {
                         case .left:
                             currentTranslationVelocity.x = max(
@@ -2192,6 +2233,15 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             // can be read as standing in that window.
             HomeAppSwitcher.cancelPrewarmedWindow()
             onEnded?(outcome, releaseVelocity)
+            // A built-in bottom swipe that sprang back
+            // spent the one-swipe deferral; re-declare it
+            // here, where no cover owner settles the
+            // rebound as a guest's does. A guest's own
+            // settle re-declares beside its restore.
+            if outcome == .springBack, startEdge == .bottom,
+               !claimsOnlyStrips {
+                LCZoomCoverState.shared.resetDeferral()
+            }
         } else {
             // A tap, or a hold that never swiped: whatever the
             // touch armed on intent goes back before anything
