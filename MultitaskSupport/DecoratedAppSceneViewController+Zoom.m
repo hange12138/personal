@@ -1260,6 +1260,22 @@ static BOOL lc_wantsLivePictureMode(void) {
             stringForKey:@"LCCardPicture"]];
 }
 
+/// The third background mode, off: no multitask cards
+/// (the switcher's own funnel refuses them) and no
+/// video pause -- no minimized word, no deactivated or
+/// background hold, no still captured for a leaving.
+/// Opening, closing home and the small window run
+/// exactly as live mode's, minus the pause. Read at
+/// each door, so switching back restores both at once;
+/// a word or pause an earlier mode left standing is
+/// cleared at the first off leaving, so nothing stays
+/// paused by a mode no longer chosen.
+static BOOL lc_backgroundModeOff(void) {
+    return [@"off" isEqualToString:
+        [[NSUserDefaults standardUserDefaults]
+            stringForKey:@"LCCardPicture"]];
+}
+
 /// Whether this guest has stood on stage and left by a
 /// minimize commit: the live-mode reopen's proof the
 /// guest is alive behind the shell, where no still was
@@ -2233,7 +2249,24 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // before; this version does not touch them.
     BOOL liveMode = lc_wantsLivePictureMode();
     if (liveMode) captureStill = NO;
-    LCNavLogF(@"[LCTime] commitMinimized mode=%@ captureStill=%@ liveMode=%@ maximized=%@ alreadyStanding=%@", liveMode ? @"live" : @"still", captureStill ? @"yes" : @"no", liveMode ? @"yes" : @"no", self.isMaximized ? @"yes" : @"no", self.lc_commitStanding ? @"yes" : @"no");
+    LCNavLogF(@"[LCTime] commitMinimized mode=%@ captureStill=%@ liveMode=%@ maximized=%@ alreadyStanding=%@", lc_backgroundModeOff() ? @"off" : (liveMode ? @"live" : @"still"), captureStill ? @"yes" : @"no", liveMode ? @"yes" : @"no", self.isMaximized ? @"yes" : @"no", self.lc_commitStanding ? @"yes" : @"no");
+    if (lc_backgroundModeOff()) {
+        // Off: the leaving decides nothing. No still, no
+        // word, no hold -- video keeps playing behind
+        // the desktop. A word or pause an earlier mode
+        // left standing is taken back whole here, and
+        // the commit state with it, so a later mode
+        // switch starts clean. The guest has stood, so
+        // a reopen never reads as a cold launch.
+        if (self.isMaximized) {
+            objc_setAssociatedObject(self, LCGuestHasStoodKey, @YES,
+                                     OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        self.lc_commitStanding = NO;
+        [self lc_signalGuestMinimized:NO];
+        [self lc_resumeGuestAfterZoomInteraction];
+        return nil;
+    }
     if (!self.isMaximized) return nil;
     objc_setAssociatedObject(self, LCGuestHasStoodKey, @YES,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);

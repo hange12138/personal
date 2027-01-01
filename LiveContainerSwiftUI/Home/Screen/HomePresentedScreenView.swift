@@ -748,6 +748,13 @@ final class HomeBuiltInCardSession {
     }
 
     func hold(driverScale: CGFloat, edge: LCEdgeSide?) -> Bool {
+        // Background mode off: no cards from a built-in
+        // page either, and nothing captured for one; the
+        // swipe goes on as a swipe, as a refused hold does.
+        guard HomeAppSwitcherCard.backgroundEnabled else {
+            LCNavLog("[LCNav] built-in hold refused id=%@: background mode off", id)
+            return false
+        }
         // Not `isSettled` besides: its bounded fallback can run out
         // (a coordinator that never clears, a controller named
         // late), and then every pause this screen ever offered

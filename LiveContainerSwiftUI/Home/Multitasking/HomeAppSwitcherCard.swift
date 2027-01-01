@@ -161,6 +161,14 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
     /// and when a card's face is stood, so switching
     /// takes effect at the next leaving.
     static let pictureStyleKey = "LCCardPicture"
+    /// The third background mode, off: no multitask cards
+    /// at any door and no video pause on leaving. Read at
+    /// each door like the picture choice, so switching
+    /// back to live or still restores both at once. An
+    /// unknown or missing value is live, as before.
+    static var backgroundEnabled: Bool {
+        UserDefaults.standard.string(forKey: pictureStyleKey) != "off"
+    }
     static var wantsLivePicture: Bool {
         UserDefaults.standard.string(forKey: pictureStyleKey) != "still"
     }

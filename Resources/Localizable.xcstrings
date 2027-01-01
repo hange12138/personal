@@ -34308,24 +34308,46 @@
         }
       }
     },
-    "nc.settings.appearance.cardPictureFooter": {
+    "nc.settings.appearance.cardPictureOff": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Both modes keep the app running in the background, audio included; leaving an app pauses its video, and opening it resumes. Live takes no picture as you leave: multitask cards and reopening show the app itself, mirrored live, and only fall back to a still picture if an app cannot be mirrored. Still takes one picture as you leave, and cards and transitions use that picture. Built-in pages like Settings and Sources, and apps that were already closed and only kept their card, stay still."
+            "value": "Off"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "两种模式 app 都在后台继续运行，声音不停；离开 app 时视频自动暂停，打开自动播放。活画面离开时不拍图，多任务卡片和重新打开都是 app 本身的实时画面，映不出来的 app 才用回静止图。静止画面离开时拍一张图，卡片和过渡都用这张图。设置、来源这类内置页，还有已经被关掉、只留着卡片的 app，还是静止画面。"
+            "value": "关闭"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "兩種模式 app 都在後台繼續運行，聲音不停；離開 app 時影片自動暫停，打開自動播放。活畫面離開時不拍圖，多任務卡片和重新打開都是 app 本身的即時畫面，映不出來的 app 才用回靜止圖。靜止畫面離開時拍一張圖，卡片和過渡都用這張圖。設定、來源這類內置頁，還有已經被關掉、只留著卡片的 app，還是靜止畫面。"
+            "value": "關閉"
+          }
+        }
+      }
+    },
+    "nc.settings.appearance.cardPictureFooter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live and Still keep the app running in the background, audio included; leaving an app pauses its video, and opening it resumes. Live takes no picture as you leave: multitask cards and reopening show the app itself, mirrored live, and only fall back to a still picture if an app cannot be mirrored. Still takes one picture as you leave, and cards and transitions use that picture. Built-in pages like Settings and Sources, and apps that were already closed and only kept their card, stay still. Off stops the whole background feature: no multitask cards from any edge or swipe, and video does not pause when you leave an app."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活画面和静止画面 app 都在后台继续运行，声音不停；离开 app 时视频自动暂停，打开自动播放。活画面离开时不拍图，多任务卡片和重新打开都是 app 本身的实时画面，映不出来的 app 才用回静止图。静止画面离开时拍一张图，卡片和过渡都用这张图。设置、来源这类内置页，还有已经被关掉、只留着卡片的 app，还是静止画面。关闭则整个后台功能停用：任何边缘或上滑都不进多任务卡片，离开 app 视频也不暂停。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活畫面和靜止畫面 app 都在後台繼續運行，聲音不停；離開 app 時影片自動暫停，打開自動播放。活畫面離開時不拍圖，多任務卡片和重新打開都是 app 本身的即時畫面，映不出來的 app 才用回靜止圖。靜止畫面離開時拍一張圖，卡片和過渡都用這張圖。設定、來源這類內置頁，還有已經被關掉、只留著卡片的 app，還是靜止畫面。關閉則整個後台功能停用：任何邊緣或上滑都不進多任務卡片，離開 app 影片也不暫停。"
           }
         }
       }

@@ -1094,7 +1094,8 @@ private final class DockRotationProbeViewController: UIViewController {
     // caller knows which icon was tapped (dock icon, banner),
     // it passes that icon's frame in window coordinates and the window
     // grows out of it, iOS-style.
-    func bringMultitaskViewToFront(uuid: String, from sourceRect: CGRect? = nil) -> Bool {
+    func bringMultitaskViewToFront(uuid: String, from sourceRect: CGRect? = nil,
+                                   fromDock: Bool = false) -> Bool {
         guard let windowScene = MainWindow.window?.windowScene
                 ?? (UIApplication.shared.connectedScenes.first as? UIWindowScene) else {
             // Said out loud: a grown card's handoff now fails on
@@ -1196,9 +1197,21 @@ private final class DockRotationProbeViewController: UIViewController {
                 // up an audio session, which a mere PiP question must not do.
                 let inPiP = (targetView.isHidden || targetView.alpha < 0.1)
                     && decorated.map { PiPManager.sharedIfCreated?.isPiP(withDecoratedVC: $0) } == true
+                // A hidden maximized window tapped in the quick
+                // bar grows back out of the bar's own icon
+                // (restoreFromDock, the zContainer trip its
+                // shrink into the bar reverses), landing whole
+                // before its cover rises unanimated for the
+                // edge swipes. The zoom cover below names the
+                // desktop icon as its source, never the bar's:
+                // with that icon off the page showing there is
+                // no source on the glass and the cover stood
+                // up in one frame -- the lost dock animation.
+                let dockRestore = fromDock && isQuickBarEnabled
+                    && (targetView.isHidden || targetView.alpha < 0.1)
                 if #available(iOS 18.0, *),
                    let decoratedVC = decorated,
-                   decoratedVC.isMaximized, !inPiP {
+                   decoratedVC.isMaximized, !inPiP, !dockRestore {
                     // Reduce Motion included: the zoom door
                     // raises its cover unanimated there, so
                     // the edge/bottom sensors and the
@@ -2418,7 +2431,8 @@ struct AppIconView: View {
                     guard inside, moved < 12 else { return }
                     let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
                     impactFeedback.impactOccurred()
-                    _ = dockManager.bringMultitaskViewToFront(uuid: app.appUUID, from: iconRect)
+                    _ = dockManager.bringMultitaskViewToFront(uuid: app.appUUID, from: iconRect,
+                                                             fromDock: true)
                 },
                 onCancelled: {
                     isPressed = false

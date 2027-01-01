@@ -772,6 +772,15 @@ final class LCZoomSnapshotViewController: UIViewController {
         // promised by the tap it felt. A cover presented and not
         // already being torn down is enough; the poll below owns
         // it from here either way.
+        // Background mode off: no cards, and the pause
+        // never commits -- no still, no minimized word,
+        // video keeps playing; the swipe goes on as a
+        // swipe home or springs back, as a refused hold
+        // already does.
+        guard HomeAppSwitcherCard.backgroundEnabled else {
+            LCNavLog("[LCNav] guest hold refused: background mode off")
+            return false
+        }
         guard !switcherTeardownPending, didPresent else {
             LCNavLog("[LCNav] guest hold refused: pending=%@ unsettled=%@ presented=%@",
                      switcherTeardownPending ? "yes" : "no",

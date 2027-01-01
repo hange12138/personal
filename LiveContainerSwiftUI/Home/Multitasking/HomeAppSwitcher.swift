@@ -1364,6 +1364,16 @@ enum HomeAppSwitcher {
                                 coverStanding: Bool,
                                 sourceRect: CGRect?, peek: Bool = false,
                                 centredIndex: Int = 0) -> Bool {
+        // Background mode off: the one funnel every card
+        // door stands behind refuses whole, so desktop
+        // edges, the desktop swipe up, an app's pause and
+        // a built-in page's pause all answer false and
+        // their gestures fall back as refused cards
+        // already do. Nothing is put up, nothing paused.
+        guard HomeAppSwitcherCard.backgroundEnabled else {
+            LCNavLog("[LCNav] switcher refused: background mode off")
+            return false
+        }
         registerMemoryWarningObserverIfNeeded()
         guard window == nil, !entries.isEmpty,
               let scene = UIApplication.shared.connectedScenes

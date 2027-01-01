@@ -81,12 +81,14 @@ struct AppearanceSettingsView: View {
     @AppStorage(HomeAppSwitcherViewController.cardStyleKey)
     private var cardStyle = "stacked"
 
-    /// The background mode: live or still, live until
-    /// changed. Both keep the app running (audio too)
-    /// and pause video on leaving; live captures no
-    /// still and cards/reopen read the live guest,
-    /// still captures one still at the leaving decision
-    /// and cards/transitions read it.
+    /// The background mode: live, still or off, live
+    /// until changed. Live and still keep the app
+    /// running (audio too) and pause video on leaving;
+    /// live captures no still and cards/reopen read the
+    /// live guest, still captures one still at the
+    /// leaving decision and cards/transitions read it.
+    /// Off stops the whole background feature: no
+    /// multitask cards at any door, no video pause.
     @AppStorage(HomeAppSwitcherCard.pictureStyleKey)
     private var cardPicture = "live"
 
@@ -168,6 +170,8 @@ struct AppearanceSettingsView: View {
                         .tag("still")
                     Text("nc.settings.appearance.cardPictureLive".loc)
                         .tag("live")
+                    Text("nc.settings.appearance.cardPictureOff".loc)
+                        .tag("off")
                 }
             } footer: {
                 Text("nc.settings.appearance.cardPictureFooter".loc)

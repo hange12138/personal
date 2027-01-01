@@ -776,6 +776,10 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             [weakSelf lc_releaseStandingForegroundHold:holdGeneration
                                             afterDelay:0.5];
             if (!finished) return;
+            // A maximized window back from the dock with no
+            // icon to grow from still needs its cover for
+            // the edge swipes, raised unanimated whole.
+            [weakSelf lc_syncZoomPresentationForFullScreen];
             [weakSelf lc_reportOpenStandingOrFailed:@"plain restore fade landed"];
         }];
         return;
@@ -859,6 +863,10 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         LCNavLogF(@"[LCNav] small restore crossPage=yes no picture, growing from %.0f,%.0f uuid=%@",
                   icon.origin.x, icon.origin.y, self.dataUUID);
     }
+    LCNavLogF(@"[LCTime] dockRestore grow maximized=%@ icon=%.0f,%.0f %.0fx%.0f uuid=%@",
+              self.isMaximized ? @"yes" : @"no",
+              icon.origin.x, icon.origin.y, icon.size.width, icon.size.height,
+              self.dataUUID);
     [self lc_growLiveWindowFromRect:icon];
     // The grow's landing is its animation's end; the hold
     // lifts half a second past it.
@@ -910,6 +918,13 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // short, whatever superseded the trip owns the
         // report. The capsule rode whole; nothing held.
         if (!finished) return;
+        // A maximized window grown back out of the quick
+        // bar's icon lands whole first; only then does
+        // its cover rise unanimated over it, carrying
+        // the edge swipes the plain stage has none of.
+        // Small windows sync nothing (the door itself
+        // refuses them).
+        [weakSelf lc_syncZoomPresentationForFullScreen];
         [weakSelf lc_reportOpenStandingOrFailed:@"plain restore grow landed"];
     }];
 }
