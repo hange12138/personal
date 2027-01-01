@@ -1495,6 +1495,25 @@
         }
         return;
     }
+    // A maximized open holds the capsule at alpha 0
+    // for the whole entrance (taken at the open's
+    // door, in init or the reopen funnel), as #267
+    // held the whole window hidden until its landing:
+    // shown under the growing picture it flashed in,
+    // out and in again. The hold ends here, at the
+    // first visibility pass no entrance stands over
+    // -- the zoom finish's restore, a plain showing,
+    // a refused cover's cleanup, the turn back to
+    // portrait above -- and the raise below is then
+    // the one showing, at the landing. A genie
+    // flight's own hold is not this one's to end:
+    // its landing releases it, animated. Landscape
+    // and the stash returned above with the hold
+    // still standing, so neither can raise it.
+    if (self.lc_lightsHeldForFlight && !self.zoomPresenting
+            && !self.lc_genieRestoring) {
+        self.lc_lightsHeldForFlight = NO;
+    }
     if (self.lightsView.hidden) self.lightsView.hidden = NO;
     [self lc_setLightsAlpha:1];
     if (!self.lightsView.userInteractionEnabled) {

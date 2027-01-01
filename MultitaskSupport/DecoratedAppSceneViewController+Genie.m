@@ -118,6 +118,33 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
     self.view.alpha = 1;
+    if (self.isMaximized) {
+        // Maximized rest stands square (radius 0, the
+        // glass rounding it, no ground in the corners);
+        // scaling that square down to 0.94 pulled four
+        // sharp corners in off the screen's edge for
+        // the whole fade. The display's own radius --
+        // invisible at the full frame, where it is the
+        // screen's shape, as #267 rested maximized --
+        // stands on host and guest layers for the
+        // fade, so the shrinking window stays rounded
+        // whole. The guest scene itself is told
+        // nothing: it still fills its square, the
+        // host clip is the shape, and no ground ring
+        // opens between them. The window dies at the
+        // landing, so no radius is owed back.
+        CGFloat radius = LCMaximizedCornerRadius();
+        CACornerMask all = kCALayerMinXMinYCorner
+            | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner
+            | kCALayerMaxXMaxYCorner;
+        self.view.layer.maskedCorners = all;
+        self.view.layer.cornerRadius = radius;
+        self.view.layer.masksToBounds = YES;
+        self.appSceneVC.view.layer.maskedCorners = all;
+        self.appSceneVC.view.layer.cornerRadius = radius;
+        self.appSceneVC.contentView.layer.maskedCorners = all;
+        self.appSceneVC.contentView.layer.cornerRadius = radius;
+    }
     __weak typeof(self) weakSelf = self;
     [UIView animateWithDuration:0.28 delay:0
                         options:UIViewAnimationOptionCurveEaseIn
@@ -1089,6 +1116,21 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     } else if (!self.view.hidden && self.view.alpha >= 0.1) {
         skip = @"visible";
     }
+    // A background window about to open maximized holds
+    // its capsule at alpha 0 for the entrance, as a
+    // first launch does in init and #267 did by
+    // hiding the whole window: standing under the
+    // cover's picture it showed in, out and in again.
+    // Taken at this funnel's exits below, after its
+    // own visibility pass, so that pass cannot end
+    // the hold before the open door is even reached;
+    // the landing's pass ends it (updateLightsVisibility).
+    // A card's open is not this funnel's to change --
+    // its growth is the entrance -- and a visible
+    // window's capsule already stands showing.
+    BOOL holdLightsForOpen = !skip && settingMaximized
+        && ![source isEqualToString:@"card"]
+        && !self.lc_nextZoomOpenFromCard;
     if (skip || settingMaximized == rememberedMaximized) {
         LCNavLogF(@"[LCNav] reopen form decision source=%@ setting=%@ remembered=%@ final=%@ skip=%@ uuid=%@",
                   source ?: @"unknown",
@@ -1096,6 +1138,9 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
                   rememberedMaximized ? @"maximized" : @"small",
                   rememberedMaximized ? @"maximized" : @"small",
                   skip ?: @"none", self.dataUUID);
+        if (holdLightsForOpen) {
+            [self lc_holdLightsForFlight];
+        }
         return;
     }
     // Unseen, so no animation: the frame, the chrome and the
@@ -1165,6 +1210,9 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
               rememberedMaximized ? @"maximized" : @"small",
               settingMaximized ? @"maximized" : @"small",
               self.dataUUID);
+    if (holdLightsForOpen) {
+        [self lc_holdLightsForFlight];
+    }
 }
 
 /// A picture of the window where it is, with its corners and shadow, to go

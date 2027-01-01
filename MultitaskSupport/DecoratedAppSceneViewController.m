@@ -438,13 +438,14 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
     // built with the window as ZContainer builds its capsule
     // in init -- maximized, small and split alike, one set.
     // A maximized window opening through the system zoom
-    // keeps it standing, as a reopened window's capsule
-    // already stands: the window rides alpha 0, then under
-    // the cover's opaque picture, so the capsule's glass
-    // composites during the entrance and the landing only
-    // sinks the picture over it. Hiding it until the landing
-    // made the unhide the glass's first composite -- one
-    // frame of capsule without its backdrop, the flash.
+    // holds its capsule at alpha 0 for the whole
+    // entrance, as #267 held the whole window hidden
+    // until the landing and showed the capsule once,
+    // there. Standing it under the cover's picture
+    // showed it in, out and in again across the
+    // entrance. The hold ends at the landing's
+    // visibility pass (updateLightsVisibility), a
+    // plain showing's, or a refused cover's cleanup.
     BOOL defersToSystemZoom = NO;
     if (@available(iOS 18.0, *)) {
         // Reduce Motion included: its cover rises
@@ -453,6 +454,9 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
         defersToSystemZoom = _isMaximized && self.snapSlot == 0;
     }
     [self lc_buildTrafficLightsIfNeeded];
+    if (defersToSystemZoom) {
+        [self lc_holdLightsForFlight];
+    }
 
     // A full-screen window does not animate its own entrance: the system's
     // zoom transition does it, out of the icon the user tapped (see
@@ -559,8 +563,7 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// Builds the traffic-light capsule whole, once, with the
 /// window in init -- maximized, small and split alike, as
 /// ZContainer builds its capsule. A maximized zoom opening
-/// stands it under the cover's picture from the start, so
-/// the landing reveals a capsule already composited.
+/// then holds it at alpha 0 until the landing (init).
 - (void)lc_buildTrafficLightsIfNeeded {
     if (self.lightsView || !self.view) return;
     // The traffic-light capsule, Ncontainer style: a Liquid Glass
@@ -1710,11 +1713,29 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
                          self.appSceneVC.contentView.layer ?: [NSNull null]];
         cornerFrom = [NSMutableArray array];
         for (id layer in cornerLayers) {
-            [cornerFrom addObject:@([layer isKindOfClass:CALayer.class]
+            CGFloat from = [layer isKindOfClass:CALayer.class]
                 ? (((CALayer *)layer).presentationLayer
                        ? ((CALayer *)layer).presentationLayer.cornerRadius
                        : ((CALayer *)layer).cornerRadius)
-                : radius)];
+                : radius;
+            // Shrinking out of maximized rest: host and
+            // guest stand square there (radius 0, the
+            // glass itself rounding them, so no ground
+            // shows in the corners), and interpolating
+            // 0 -> 28 left four sharp corners standing
+            // against the desktop for the whole shrink.
+            // The travel starts at the display's own
+            // radius instead -- invisible at the full
+            // frame, where it is the screen's shape --
+            // and lands on the small window's 28, as
+            // #267 stood it by resting maximized at
+            // that radius. Landing maximized is
+            // untouched: the completion's re-sync
+            // below writes host and guest 0 together.
+            if (!self.isMaximized && from <= 0.01) {
+                from = LCMaximizedCornerRadius();
+            }
+            [cornerFrom addObject:@(from)];
         }
     }
     // Standing whole outside a transition: every layout,

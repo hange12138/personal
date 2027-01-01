@@ -319,19 +319,50 @@ API_AVAILABLE(ios(17.4)) // 17.0
 UIEdgeInsets LCUIEdgeInsetsRotateToOrientation(UIEdgeInsets insets, UIInterfaceOrientation orientation);
 void UIKitFixesInit(void);
 
-/// Foreground-only standing scene hold (UIKitHooks.m). While a
-/// hold stands, every settings update reaching the scene --
-/// the hosting controller's included, through the named doors
-/// and the generic doors found on the class at runtime -- is
-/// forced back to foreground, no deactivation reasons, after
-/// its own block ran; geometry and safe area pass untouched.
-/// Taken only over a window standing on the glass; returns a
-/// generation token (0 for no scene), and a release lands only
-/// if that generation is still the standing hold, so a stale
-/// timer never lifts a newer hold. No background hold exists:
-/// minimizing writes no scene state.
+/// Per-scene lifecycle hold (UIKitHooks.m), three tiers over
+/// one state machine (#267): foreground, deactivated and
+/// background. One hold stands at a time; taking a tier
+/// replaces the last and moves the generation. While a hold
+/// stands, every settings update reaching the scene -- the
+/// hosting controller's included, through the named doors and
+/// the generic doors on the exact allowlist
+/// (updateUISettingsWithBlock:, updateSettings:, pb_update:,
+/// activate:) -- is forced back to the held
+/// foreground/deactivation values after its own block ran,
+/// with a door-exit reassert and a generation-checked
+/// watchdog behind them; geometry and safe area pass
+/// untouched. An activate: under a background or deactivated
+/// hold is suppressed and remembered; under a foreground
+/// hold it passes through wrapped, never suppressed.
 NSUInteger LCSceneHoldForeground(FBScene *scene);
+/// Foreground but deactivated (inactive) — what iOS itself
+/// does to an app while the home gesture is in the air: video
+/// and games pause on resigning active, and resume on
+/// becoming active again, which a full backgrounding does not
+/// promise. Only a deactivation value the system was really
+/// seen writing is ever forced, never an invented bit;
+/// returns the generation (LCSceneReleaseForegroundHold
+/// lifts it, generation-checked), or 0 when no nonzero
+/// reasons can be borrowed and the caller must fall back to
+/// the background hold. A refusal leaves any standing hold
+/// untouched until that fallback replaces it.
+NSUInteger LCSceneHoldDeactivated(FBScene *scene);
+/// Background until cleared by a reopen. With no real
+/// deactivation value ever observed, foreground alone is
+/// forced and the first nonzero reasons a later update
+/// carries are adopted. Reasserted with a real diff when
+/// LiveContainer itself returns to the front.
+void LCSceneHoldBackground(FBScene *scene);
+/// Releases a foreground-tier hold — foreground, or the
+/// deactivated pause — only if that generation is still the
+/// standing hold, so a stale timer never lifts a newer hold
+/// or the background hold that replaced it.
 BOOL LCSceneReleaseForegroundHold(FBScene *scene, NSUInteger generation);
-/// The one-shot pin as a reassert of the standing hold; no
-/// hold standing, no write.
+/// Clears a background hold only (a foreground or deactivated
+/// hold is work still in flight, on its own timer), repaying
+/// any suppressed activation; returns whether one stood.
+BOOL LCSceneClearHold(FBScene *scene);
+/// The one-shot pin as a reassert of the standing
+/// foreground-tier hold; no such hold standing — in
+/// particular a background hold — no write.
 void LCSceneReassertForegroundHold(FBScene *scene);

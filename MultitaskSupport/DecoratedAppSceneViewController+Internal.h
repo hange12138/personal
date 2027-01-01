@@ -14,6 +14,20 @@
 
 #include <notify.h>
 
+// The still-mode scene holds (UIKitHooks.m, restored beside
+// the foreground hold): deactivated under the finger --
+// foreground but inactive, the home gesture's own pause --
+// answering 0 where no real deactivation value was ever
+// observed, so the background hold stands in; background
+// once the leaving is decided; and the one clear that
+// lifts whichever of them stands, repaying any activation
+// the background hold swallowed. Declared here as well as
+// beside the foreground hold's own declarations; the two
+// identical prototypes are one declaration to the compiler.
+NSUInteger LCSceneHoldDeactivated(FBScene *scene);
+void LCSceneHoldBackground(FBScene *scene);
+BOOL LCSceneClearHold(FBScene *scene);
+
 // The claim tints, defined once: the remote scene's
 // compositor/hit path hands no touch to a fully clear host
 // view over the guest scene (it goes to the guest process
@@ -661,6 +675,33 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// Cleared when the window stands again (reopen, spring-back,
 /// staying).
 @property(nonatomic) BOOL lc_commitStanding;
+/// The still mode's pause under the finger (the #267 road):
+/// the deactivated hold's generation, or the background
+/// fallback where no real deactivation value was ever
+/// observed (generation 0, the flag standing). Taken at the
+/// gesture's grab after the still is captured, upgraded to
+/// the background hold at the leaving decision, lifted --
+/// generation-checked -- on a spring-back. A foreground
+/// hold taken over it supersedes it whole and clears both,
+/// so no later door lifts a newer hold by mistake.
+@property(nonatomic) NSUInteger lc_pauseHoldGeneration;
+@property(nonatomic) BOOL lc_pauseHoldIsBackground;
+/// The still mode's decided leaving: the background hold
+/// stands over this window (cards, cross-page, home)
+/// until a reopen clears it or a foreground hold taken
+/// for the way back supersedes it. The flag is the guard
+/// the void background take leaves us: while it stands no
+/// foreground take has superseded the hold, because that
+/// take clears it, so clearing by it never lifts a newer
+/// foreground hold.
+@property(nonatomic) BOOL lc_backgroundHoldStanding;
+/// The decided leaving's park deferred past a shrink still
+/// scaling the live layer (the release home, an animated
+/// dismissal): the background hold landed at the decision,
+/// the scene controller leaves the shell at cleanup, when
+/// nothing is scaling it any more. Cleared wherever the
+/// park lands or the leaving is taken back.
+@property(nonatomic) BOOL lc_stillParkDeferred;
 /// Darwin check registrations for the minimized word and the
 /// guest's published playing state, cancelled in dealloc.
 @property(nonatomic) int guestMinimizedNotifyToken;
@@ -745,6 +786,19 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 - (void)lc_installZoomEdgeStrips;
 - (void)lc_removeZoomEdgeStrips;
 - (void)lc_restoreLiveParts;
+- (void)lc_restoreLivePartsKeepingSceneParked:(BOOL)keepingParked;
+/// The still mode's park/unpark and pause/resume (the #267
+/// road, Zoom file): the scene controller out of the shell
+/// whole while the background hold stands, back in on the
+/// way back; the deactivated pause under the finger and
+/// its spring-back lift. Maximized windows only, still
+/// mode only at the doors that take them; the lifts run
+/// whatever mode stands now, so a mode switch mid-leaving
+/// strands no hold.
+- (void)lc_parkSceneVC;
+- (void)lc_unparkSceneVC;
+- (void)lc_pauseGuestForZoomInteraction;
+- (void)lc_resumeGuestAfterZoomInteraction;
 - (void)lc_sinkCoverPictureAtZoomFinish:(LCZoomSnapshotViewController *)cover;
 - (void)lc_buildTrafficLightsIfNeeded;
 - (void)lc_beginZoomInteraction;
@@ -760,17 +814,23 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 - (void)lc_finishZoomPresentation:(LCZoomSnapshotViewController *)vc;
 - (void)lc_scheduleCoverLandingScanForCover:(LCZoomSnapshotViewController *)vc;
 - (void)lc_clearGuestMinimizedForReopen;
-/// The maximized commit, whole: minimized word posted
-/// (video stops in the guest, audio and the process keep
-/// running), use noted. `captureStill` is YES at a swipe
+/// The maximized commit, whole, by mode. Live: the
+/// minimized word posted (video stops in the guest, audio
+/// and the process keep running), use noted, nothing
+/// captured. Still: no word ever -- the pause under the
+/// finger upgraded to the background hold and the scene
+/// controller parked out of the shell (deferred past a
+/// shrink still scaling the live layer, landed at
+/// cleanup; at once for the cards and the cross-page
+/// close), use noted. `captureStill` is YES at a swipe
 /// release decided home or cards and at the slow slide's
-/// hold into the cards: one still at that decision, never
-/// during the follow, read by both card doors afterwards.
-/// Code leavings capture, sample, encode and write
-/// nothing. No hiding and no detaching: the scene
-/// controller stays in the shell and the caller owns the
-/// visual leaving. Answers the captured picture where one
-/// was taken, else nil.
+/// hold into the cards: in still mode the still was
+/// already captured at the grab, before the pause, and a
+/// commit no grab preceded captures at the decision;
+/// either way one still per leaving, read by both card
+/// doors afterwards. Code leavings capture nothing.
+/// Hiding the shell is the caller's. Answers the captured
+/// or standing picture where one was asked for, else nil.
 - (UIView * _Nullable)lc_commitGuestMinimizedCaptureStill:(BOOL)captureStill;
 - (void)lc_clearGuestMinimizedForStaying;
 - (uint64_t)lc_guestAudioPlayingState;
