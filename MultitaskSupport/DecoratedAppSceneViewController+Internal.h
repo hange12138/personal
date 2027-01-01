@@ -463,6 +463,9 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 @property(nonatomic) NSArray<UIView *> *zoomHiddenSiblings;
 @property(nonatomic, weak) UIViewController *zoomStageParent;
 @property(nonatomic) BOOL zoomFinishPending;
+/// The open mount's standing-hold generation, released
+/// 0.5s after the finish (see lc_openFullScreen...).
+@property(nonatomic) NSUInteger lc_openHoldGeneration;
 @property(nonatomic) UIGestureRecognizer *topStripGesture;
 @property(nonatomic) NSInteger dragOriginSlot;
 @property(nonatomic) BOOL lightsMenuUp;
@@ -885,6 +888,12 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 - (CGRect)snapFrameForSlot:(NSInteger)slot;
 - (NSInteger)snapSlotForFingerLocation:(CGPoint)location;
 - (void)hideSnapPreview;
+/// Standing foreground hold mounts (UIKitHooks.m): take
+/// before the move, release by generation after it lands.
+/// The synchronous pin beside them stays as a reassert.
+- (NSUInteger)lc_takeStandingForegroundHold;
+- (void)lc_releaseStandingForegroundHold:(NSUInteger)generation
+                              afterDelay:(NSTimeInterval)delay;
 - (void)lc_openFullScreenWithZoomAnimated:(BOOL)animated;
 - (void)lc_adoptIntoZoomPresentation;
 - (void)lc_returnToStageFromZoom;

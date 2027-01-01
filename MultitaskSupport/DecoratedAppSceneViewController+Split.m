@@ -506,6 +506,8 @@
     // Before the spring: backdrop/divider fade with the
     // travel, not a turn behind it.
     [self refreshSplitDivider];
+    NSUInteger holdGeneration = self.view.hidden
+        ? 0 : [self lc_takeStandingForegroundHold];
     [UIView animateWithDuration:LCWindowTransitionDuration delay:0 usingSpringWithDamping:1.0 initialSpringVelocity:LCSpringVelocityForThrow(velocity, displacement) options:UIViewAnimationOptionBeginFromCurrentState animations:^{
         self.view.frame = frame;
         self.view.alpha = 1;
@@ -517,6 +519,8 @@
         [self.view layoutIfNeeded];
         [self layoutTrafficLightsAnimated:NO];
     } completion:^(BOOL finished) {
+        [self lc_releaseStandingForegroundHold:holdGeneration
+                                   afterDelay:0.5];
         self.isWindowFrameTransitioning = NO;
         // No second frame write: the animation's model frame is
         // the landed frame, and a host that changed size under
@@ -686,8 +690,15 @@
     // screen (unless this window is only floating to make room
     // for another window snapping into its half).
     [self promoteSplitPartnerToFullScreenCanReturn:YES];
+    BOOL wasMaximized = self.isMaximized;
     self.snapSlot = 0;
     self.isMaximized = NO;
+    // Out of full screen the vertical constraints are the
+    // maximized ones; rebuild them for the floating frame,
+    // as snapToSlot does leaving maximized for a half.
+    if (wasMaximized) {
+        [self updateVerticalConstraints];
+    }
     CGRect frame = self.frameBeforeSnap;
     if (CGRectIsEmpty(frame)) {
         BOOL isLandscape = UIInterfaceOrientationIsLandscape(UIApp.statusBarOrientation);
@@ -711,6 +722,8 @@
     // The guest told its new size inside the animation, not
     // debounced into it (see maximizeWindow).
     self.appSceneVC.shouldSkipDebounceOnce = YES;
+    NSUInteger holdGeneration = self.view.hidden
+        ? 0 : [self lc_takeStandingForegroundHold];
     __weak typeof(self) weakSelf = self;
     [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
         self.view.frame = frame;
@@ -728,6 +741,8 @@
         [self.view layoutIfNeeded];
         [self layoutTrafficLightsAnimated:NO];
     } completion:^(BOOL finished) {
+        [self lc_releaseStandingForegroundHold:holdGeneration
+                                   afterDelay:0.5];
         // Reversed mid-flight: the successor transition
         // owns the flag, the capsule and the landing.
         if (self.lc_windowFrameTransitionGeneration != generation) return;

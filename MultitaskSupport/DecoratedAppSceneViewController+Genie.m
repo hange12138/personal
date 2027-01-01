@@ -1172,10 +1172,11 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 // spent arming a cover. Shrinking dismisses the cover first
 // and animates the live window on the stage.
 - (void)maximizeWindow {
-    // No foreground hold either way: the guest is never told it
-    // left, and whatever diff the resize or cover swap earns is
-    // the system's own, as official LiveContainer leaves it.
-    // Shrinking clears any minimized word at the isMaximized
+    // Standing foreground hold over each flight below,
+    // released 0.5s after landing: the resize/cover-swap
+    // diff the hosting controller answers with is forced
+    // back inside its own update. Shrinking clears any
+    // minimized word at the isMaximized
     // setter, so a paused maximized guest resumes as a small
     // window; growing sends nothing, and only a later maximized
     // leave commits the pause.
@@ -1217,6 +1218,8 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // from layoutIfNeeded inside the animation block, so the
         // guest's frame animates with the window's.
         self.appSceneVC.shouldSkipDebounceOnce = YES;
+        NSUInteger holdGeneration = self.view.hidden
+            ? 0 : [self lc_takeStandingForegroundHold];
         [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
             self.view.frame = newFrame;
             self.view.layer.borderWidth = 1;
@@ -1234,6 +1237,8 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             [self.view layoutIfNeeded];
             [self layoutTrafficLightsAnimated:NO];
         } completion:^(BOOL finished) {
+            [self lc_releaseStandingForegroundHold:holdGeneration
+                                       afterDelay:0.5];
             // Reversed mid-flight: the successor transition
             // owns the flag, the capsule and the landing.
             if (self.lc_windowFrameTransitionGeneration != generation) return;
@@ -1293,6 +1298,8 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // As shrinking above: the resize sync inside the animation,
         // never a debounced jump 50ms into it.
         self.appSceneVC.shouldSkipDebounceOnce = YES;
+        NSUInteger holdGeneration = self.view.hidden
+            ? 0 : [self lc_takeStandingForegroundHold];
         __weak typeof(self) weakSelf = self;
         [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
             // The frame written here, by the travel itself:
@@ -1312,6 +1319,8 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             [self.view layoutIfNeeded];
             [self layoutTrafficLightsAnimated:NO];
         } completion:^(BOOL finished) {
+            [self lc_releaseStandingForegroundHold:holdGeneration
+                                       afterDelay:0.5];
             // Reversed mid-flight: the successor transition
             // owns the flag, the capsule and the landing.
             if (self.lc_windowFrameTransitionGeneration != generation) return;

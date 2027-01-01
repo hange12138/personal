@@ -59,6 +59,13 @@ static BOOL lc_guestFrameLooksReal(UIView *scene);
     LCZoomSnapshotViewController *cover = self.cover;
     if (!owner || !cover || owner.zoomSnapshotVC != cover
             || owner.zoomInteractionInFlight) {
+        // Stood down whole: a gesture/dismissal/newer cover
+        // owns the picture now -- the interaction hides it,
+        // cleanup or the newer cover's finish answers for
+        // it, and this waiter must not sink under a finger.
+        LCNavLogF(@"[LCNav] sink waiter stood down coverStanding=%@ interaction=%@",
+                  owner && owner.zoomSnapshotVC == cover ? @"yes" : @"no",
+                  owner && owner.zoomInteractionInFlight ? @"yes" : @"no");
         [link invalidate];
         self.link = nil;
         return;
@@ -78,9 +85,13 @@ static BOOL lc_guestFrameLooksReal(UIView *scene);
     [link invalidate];
     self.link = nil;
     if (deadline) {
+        LCNavLogF(@"[LCNav] sink deadline forced after %.2fs frames=%ld",
+                  link.timestamp - self.startedAt, (long)self.framesSeen);
         [owner lc_sinkCoverPictureAtZoomFinish:cover];
         return;
     }
+    LCNavLogF(@"[LCNav] sink real frame after %.2fs frames=%ld",
+              link.timestamp - self.startedAt, (long)self.framesSeen);
     [CATransaction begin];
     [CATransaction setCompletionBlock:^{
         if (owner.zoomSnapshotVC == cover
@@ -674,16 +685,22 @@ static BOOL lc_guestFrameLooksReal(UIView *scene) {
                       kProbe / snapshot.bounds.size.height);
     [snapshot.layer renderInContext:context];
     CGContextRelease(context);
-    BOOL hasDark = NO, hasLight = NO;
+    // Distinct dark and light pixels with real contrast
+    // between them: a uniform mid-grey ground is neither
+    // (the old <240/>15 read one grey pixel as both).
+    NSInteger darkest = 255, lightest = 0;
+    NSInteger darkCount = 0, lightCount = 0;
     for (size_t i = 0; i + 3 < sizeof(pixels); i += 4) {
         if (pixels[i + 3] < 200) continue;
-        uint8_t brightest = MAX(pixels[i],
-                                MAX(pixels[i + 1], pixels[i + 2]));
-        if (brightest < 240) hasDark = YES;
-        if (brightest > 15) hasLight = YES;
-        if (hasDark && hasLight) return YES;
+        NSInteger luminance = (pixels[i] * 299 + pixels[i + 1] * 587
+                               + pixels[i + 2] * 114) / 1000;
+        darkest = MIN(darkest, luminance);
+        lightest = MAX(lightest, luminance);
+        if (luminance < 80) darkCount++;
+        if (luminance > 180) lightCount++;
     }
-    return NO;
+    return darkCount >= 2 && lightCount >= 2
+        && lightest - darkest >= 120;
 }
 
 /// A copy of a standing picture the cover or a card may own:
@@ -2282,12 +2299,20 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // behind a hidden flag this door set.
         self.view.alpha = 0;
     }
+    // Standing hold before the cover rises: adoption's
+    // reparent and the hosting controller's answering
+    // diff land under it; the finish releases it 0.5s
+    // after landing.
+    self.lc_openHoldGeneration = [self lc_takeStandingForegroundHold];
     if (![[LCZoomCoverState shared] presentController:vc sourceID:sourceID
                                              animated:animated
                                              cardGate:self.lc_currentZoomFromCard]) {
         // The cover refused (another landed first): tear this down and
         // simply show the window, never strand it adopted and hidden.
         self.zoomSnapshotVC = nil;
+        [self lc_releaseStandingForegroundHold:self.lc_openHoldGeneration
+                                   afterDelay:0];
+        self.lc_openHoldGeneration = 0;
         [self lc_cleanupZoomGoesHome:NO];
         // Cleanup stood the window back on the stage plain; that
         // standing (or its absence) is the settled report.
@@ -2358,6 +2383,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // settled report read off the glass as it stands.
         [self lc_restoreSiblingsAfterZoom];
         self.view.alpha = 1;
+        [self lc_releaseStandingForegroundHold:self.lc_openHoldGeneration
+                                   afterDelay:0.5];
+        self.lc_openHoldGeneration = 0;
         [self lc_reportOpenStandingOrFailed:@"zoom presentation gone at its finish"];
         return;
     }
@@ -2387,6 +2415,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // downsampled probe until the frame is neither white
     // nor black ground, deadline-forced at 0.5s, standing
     // down whole for a gesture, dismissal or newer cover.
+    [self lc_releaseStandingForegroundHold:self.lc_openHoldGeneration
+                               afterDelay:0.5];
+    self.lc_openHoldGeneration = 0;
     LCZoomPictureSinkWaiter *sinkWaiter =
         [[LCZoomPictureSinkWaiter alloc] init];
     sinkWaiter.owner = self;
@@ -2548,6 +2579,30 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// restore whole (picture in picture's standing ignore
 /// is not this hold's to clear). Synchronous breath,
 /// synchronous release: nothing is left standing.
+/// The standing hold's mounts: taken before a move that
+/// earns the guest a background diff (open present, the
+/// down-swap cleanup, a maximize/restore/snap flight),
+/// released by generation a beat after it lands, so the
+/// hosting controller's answering diff -- whenever in
+/// that beat it lands -- is forced back inside its own
+/// update. A newer mount supersedes: its generation is
+/// the standing one and a stale release answers nothing.
+- (NSUInteger)lc_takeStandingForegroundHold {
+    return LCSceneHoldForeground(self.appSceneVC.presenter.scene);
+}
+
+- (void)lc_releaseStandingForegroundHold:(NSUInteger)generation
+                              afterDelay:(NSTimeInterval)delay {
+    if (!generation) return;
+    FBScene *scene = self.appSceneVC.presenter.scene;
+    if (!scene) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                 (int64_t)(delay * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        LCSceneReleaseForegroundHold(scene, generation);
+    });
+}
+
 - (BOOL)lc_beginSceneForegroundHold {
     BOOL wasIgnoring = self.appSceneVC.shouldIgnoreSceneUpdates;
     self.appSceneVC.shouldIgnoreSceneUpdates = YES;
@@ -2564,13 +2619,12 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 }
 
 - (void)lc_writeSceneForeground {
-    @try {
-        [self.appSceneVC.presenter.scene updateSettingsWithBlock:^(UIMutableApplicationSceneSettings *settings) {
-            settings.foreground = YES;
-            settings.deactivationReasons = 0;
-        }];
-    } @catch (NSException *exception) {
-    }
+    // The #14 pin, kept as a reassert of the standing
+    // hold: the hold's doors already force every update,
+    // and this asks whether the scene as committed agrees
+    // after the move, writing it back in the same turn if
+    // the hosting controller flipped it after its block.
+    LCSceneReassertForegroundHold(self.appSceneVC.presenter.scene);
 }
 
 /// The live window has to sit above the snapshot the system is presenting,
@@ -2645,7 +2699,6 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     if (!CGRectIsEmpty(vc.view.bounds)) self.view.frame = vc.view.bounds;
     self.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [vc.view addSubview:self.view];
-    [self lc_endSceneForegroundHold:hold];
     if (self.zoomPresenting) {
         // Entrance: under the picture, over the opaque ground,
         // rendering while the zoom grows. The finish sinks
@@ -2653,6 +2706,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         [vc keepLiveWindowUnderSnapshot:self.view];
     }
     [self didMoveToParentViewController:vc];
+    // Released only after didMove: appearance callbacks
+    // inside it are part of the breath the hold covers.
+    [self lc_endSceneForegroundHold:hold];
     // Leaving a window for an instant clears the scene delegate (its way out
     // of a retain cycle when a window really closes); this window never left
     // the stage, so it goes straight back.
@@ -2860,14 +2916,29 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // The placement's first frame sync skips the resize
         // debounce, so the guest is told its new size in the
         // turn the frame starts moving.
+        // Standing hold before the cleanup reparent,
+        // released 0.8s after the caller places the
+        // window (placeWindow below, either branch).
+        NSUInteger downHoldGeneration =
+            [self lc_takeStandingForegroundHold];
+        FBScene *downHoldScene = self.appSceneVC.presenter.scene;
         __weak typeof(self) weakDownSelf = self;
         void (^placeWindow)(void) = ^{
             typeof(self) strongSelf = weakDownSelf;
             if (!strongSelf) {
+                // Owner gone: the hold still owes its release.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                             (int64_t)(0.8 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    LCSceneReleaseForegroundHold(downHoldScene,
+                                                 downHoldGeneration);
+                });
                 if (completion) completion();
                 return;
             }
             strongSelf.appSceneVC.shouldSkipDebounceOnce = YES;
+            [strongSelf lc_releaseStandingForegroundHold:downHoldGeneration
+                                             afterDelay:0.8];
             if (completion) completion();
             // Placed by the caller above (a small window, a half,
             // picture in picture): standing read off the glass is
@@ -2891,14 +2962,15 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         }
         // A full-screen cover took the presenter — stage and all — out
         // of the window, so the stage only returns when SwiftUI takes
-        // the cover down. A copy of the standing picture, where
-        // one stands, shields that gap; where none does, no
-        // shield and nothing captured for one. The live window
-        // is put back on the stage in this same turn, and the
-        // shield comes down the moment the stage is in the
-        // window again.
+        // the cover down. A fresh snapshot of the window as it
+        // stands this instant shields that gap (never the
+        // cached still, which may be a leaving's older frame
+        // without the capsule as it now stands). The live
+        // window is put back on the stage in this same turn,
+        // and the shield comes down the moment the stage is
+        // in the window again.
         UIView *shield = self.view.hidden
-            ? nil : [self lc_standingPictureCopy];
+            ? nil : [self.view snapshotViewAfterScreenUpdates:NO];
         if (shield) {
             if (self.view.superview) {
                 shield.frame = [self.view.superview convertRect:self.view.frame toView:window];
@@ -2942,6 +3014,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 - (void)lc_settleZoomSwapShield:(UIView *)shield host:(UIView *)host deadline:(NSTimeInterval)deadline completion:(void (^)(void))completion {
     if (host.window || CACurrentMediaTime() >= deadline) {
         [shield removeFromSuperview];
+        // Landed: pin again now the view is really in the
+        // window (the standing hold's reassert).
+        [self lc_writeSceneForeground];
         if (completion) completion();
         return;
     }

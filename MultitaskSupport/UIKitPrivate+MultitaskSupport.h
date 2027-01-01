@@ -318,3 +318,20 @@ API_AVAILABLE(ios(17.4)) // 17.0
 // Not really private ones
 UIEdgeInsets LCUIEdgeInsetsRotateToOrientation(UIEdgeInsets insets, UIInterfaceOrientation orientation);
 void UIKitFixesInit(void);
+
+/// Foreground-only standing scene hold (UIKitHooks.m). While a
+/// hold stands, every settings update reaching the scene --
+/// the hosting controller's included, through the named doors
+/// and the generic doors found on the class at runtime -- is
+/// forced back to foreground, no deactivation reasons, after
+/// its own block ran; geometry and safe area pass untouched.
+/// Taken only over a window standing on the glass; returns a
+/// generation token (0 for no scene), and a release lands only
+/// if that generation is still the standing hold, so a stale
+/// timer never lifts a newer hold. No background hold exists:
+/// minimizing writes no scene state.
+NSUInteger LCSceneHoldForeground(FBScene *scene);
+BOOL LCSceneReleaseForegroundHold(FBScene *scene, NSUInteger generation);
+/// The one-shot pin as a reassert of the standing hold; no
+/// hold standing, no write.
+void LCSceneReassertForegroundHold(FBScene *scene);
