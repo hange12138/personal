@@ -667,6 +667,15 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 }
 
 - (void)restoreFromDock {
+    // Under a foreground hold for the whole trip back --
+    // fade, genie or grow -- released half a second past
+    // its landing: the guest redraws as it comes front,
+    // and a background diff in that redraw is the flash
+    // on reopen. A second tap mid-trip takes the next
+    // generation and the landing releases the standing
+    // one; a superseding door's own hold is newer still,
+    // and releasing this generation under it is a no-op.
+    NSUInteger holdGeneration = [self lc_takeStandingForegroundHold];
     // Back on stage: a minimize left by a trip home (a
     // maximized window shrunk since, say) comes off before
     // the window shows.
@@ -737,6 +746,8 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             // restore) owns the report, and reading the glass
             // here would call a window standing on its model
             // values while its presentation is being taken away.
+            [weakSelf lc_releaseStandingForegroundHold:holdGeneration
+                                            afterDelay:0.5];
             if (!finished) return;
             [weakSelf lc_reportOpenStandingOrFailed:@"plain restore fade landed"];
         }];
@@ -782,6 +793,8 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             // Gone from the stage meanwhile (the app exited under the
             // animation): nothing to show, and an open waiting on
             // this trip is told so instead of waiting forever.
+            [strongSelf lc_releaseStandingForegroundHold:holdGeneration
+                                              afterDelay:0.5];
             if (!strongSelf.view.superview) {
                 [strongSelf lc_releaseLightsAfterFlightAnimated:NO];
                 [strongSelf lc_reportOpenSettled:NO
@@ -820,6 +833,10 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
                   icon.origin.x, icon.origin.y, self.dataUUID);
     }
     [self lc_growLiveWindowFromRect:icon];
+    // The grow's landing is its animation's end; the hold
+    // lifts half a second past it.
+    [self lc_releaseStandingForegroundHold:holdGeneration
+                                afterDelay:LCDockAnimationDuration + 0.5];
 }
 
 /// Out of an icon — the quick bar's, or the Home Screen's with the bar
@@ -1150,6 +1167,42 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
               self.dataUUID);
 }
 
+/// A picture of the window where it is, with its corners and shadow, to go
+/// into the dock in its place. Nil when there's nothing to picture.
+- (UIView *)pictureOfWindow {
+    if (CGRectIsEmpty(self.view.bounds)) return nil;
+    UIView *picture = [self.view snapshotViewAfterScreenUpdates:NO];
+    if (!picture) return nil;
+    UIView *flyer = [[UIView alloc] initWithFrame:self.view.frame];
+    flyer.userInteractionEnabled = NO;
+    picture.frame = flyer.bounds;
+    // The window's own corners, on the picture itself: a snapshot of
+    // a remote guest scene comes back square whatever the window
+    // masked, and the red dot's fade -- shrinking in plain sight --
+    // showed every square corner of it. Radius, continuous curve and
+    // which corners (a split half rounds only its inner two) read
+    // off the window as it stands. Full screen the window's radius
+    // is 0 and its visible corners are the screen's, so the screen's
+    // radius is what the picture shrinks with, as iOS's own does.
+    // Clipped here, never on the flyer, whose shadow clipping would
+    // take whole.
+    CALayer *windowLayer = self.view.layer;
+    CGFloat cornerRadius = windowLayer.cornerRadius;
+    if (cornerRadius <= 0 && self.isMaximized) cornerRadius = LCDisplayCornerRadius();
+    picture.layer.cornerRadius = cornerRadius;
+    picture.layer.cornerCurve = kCACornerCurveContinuous;
+    picture.layer.maskedCorners = windowLayer.maskedCorners;
+    picture.clipsToBounds = YES;
+    [flyer addSubview:picture];
+    // The picture stops at the window's edges, so its shadow goes around it.
+    flyer.layer.shadowColor = windowLayer.shadowColor;
+    flyer.layer.shadowOpacity = windowLayer.shadowOpacity;
+    flyer.layer.shadowRadius = windowLayer.shadowRadius;
+    flyer.layer.shadowOffset = windowLayer.shadowOffset;
+    flyer.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:flyer.bounds cornerRadius:cornerRadius].CGPath;
+    return flyer;
+}
+
 // The green button and the menu's 全屏: full screen from a small
 // or split window, and back to exactly that state from full
 // screen (a split window returns to its half, a small one to its
@@ -1157,10 +1210,8 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 // (`restoreSmallWindow`, the same mechanism).
 //
 // One clock either way: the capsule's state is decided before
-// the travel -- expanded growing, as an opening stands; the
-// small dots shrinking, the state both shrink doors have
-// always landed in, until a tap on the dots expands it or a
-// touch elsewhere is what shrinks it -- and inside the one
+// the travel -- expanded either way, as an opening stands,
+// until a touch elsewhere is what shrinks it -- and inside the one
 // animation block the frame, border, handle, corners, the
 // guest's one settings push and the capsule's translation
 // all write together. No inner animation re-writes the frame
@@ -1173,14 +1224,24 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 // and animates the live window on the stage.
 - (void)maximizeWindow {
     LCNavLogF(@"[LCTime] maximizeWindow call maximized=%@ cover=%@ hidden=%@ lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", self.isMaximized ? @"yes" : @"no", self.zoomSnapshotVC ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
-    // Standing foreground hold over each flight below,
+    // Standing foreground hold from the entry, either way,
     // released 0.5s after landing: the resize/cover-swap
     // diff the hosting controller answers with is forced
-    // back inside its own update. Shrinking clears any
-    // minimized word at the isMaximized
-    // setter, so a paused maximized guest resumes as a small
-    // window; growing sends nothing, and only a later maximized
-    // leave commits the pause.
+    // back inside its own update, and no background diff
+    // interrupts the guest's redraw mid-flight -- the flash
+    // on a switch is that redraw restarted. Taken here,
+    // before the cover dismissal below recurses into this
+    // method, so the dismissal's own reparent stands under
+    // a hold too; the recursive call takes the next
+    // generation, which is the one the landing releases,
+    // and this generation is simply superseded. A hidden
+    // window is not woken: whatever is placing it, it is
+    // not on stage. Shrinking clears any minimized word at
+    // the isMaximized setter, so a paused maximized guest
+    // resumes as a small window; growing sends nothing, and
+    // only a later maximized leave commits the pause.
+    NSUInteger holdGeneration = self.view.hidden
+        ? 0 : [self lc_takeStandingForegroundHold];
     [self hideSnapPreview];
     [self dismissSplitPicker];
     self.isOpeningIntoSplitSlot = NO;
@@ -1201,11 +1262,18 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // (Restoring a promoted partner clears the marker
         // before calling this, so that path is unaffected.)
         self.splitLinkagePartnerUUID = nil;
-        // The dots, decided here at the maximized place
+        // Expanded, decided here at the maximized place
         // before anything travels: the capsule then only
         // translates inside the travel, at the size it
-        // lands, with no spring after the landing.
-        [self setLightsExpanded:NO animated:NO];
+        // lands, with no spring after the landing. The
+        // green tap that brought us here stood expanded
+        // already, so this is a no-op -- no layout pass, no
+        // shrink in the tap's own breath, which was the
+        // hitch-and-shrink on every maximize-to-small. From
+        // the dots (the menu's 小窗) it stands up whole here,
+        // as growing does, rather than morphing beside the
+        // window's travel on a second clock.
+        [self setLightsExpanded:YES animated:NO];
         self.isMaximized = NO;
         CGRect newFrame = self.snapSlot != 0
             ? [self snapFrameForSlot:self.snapSlot]
@@ -1219,8 +1287,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // from layoutIfNeeded inside the animation block, so the
         // guest's frame animates with the window's.
         self.appSceneVC.shouldSkipDebounceOnce = YES;
-        NSUInteger holdGeneration = self.view.hidden
-            ? 0 : [self lc_takeStandingForegroundHold];
         LCNavLogF(@"[LCTime] swapAnim begin maxToSmall frame=%@ lightsAlpha=%.2f lightsHidden=%@", NSStringFromCGRect(newFrame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
         [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
             self.view.frame = newFrame;
@@ -1301,8 +1367,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // As shrinking above: the resize sync inside the animation,
         // never a debounced jump 50ms into it.
         self.appSceneVC.shouldSkipDebounceOnce = YES;
-        NSUInteger holdGeneration = self.view.hidden
-            ? 0 : [self lc_takeStandingForegroundHold];
         __weak typeof(self) weakSelf = self;
         LCNavLogF(@"[LCTime] swapAnim begin smallToMax frame=%@ lightsAlpha=%.2f lightsHidden=%@", NSStringFromCGRect(newFrame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
         [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{

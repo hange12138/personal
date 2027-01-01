@@ -104,15 +104,20 @@ struct HomeFolderContent: View {
                 .opacity(isLetOut ? 0 : 1)
                 .allowsHitTesting(false)
 
-            // The settle hand-over is a short crossfade, not a hard
-            // swap: the panel's icons stand where the zoom's landed,
-            // so the icons themselves neither move nor dim, and what
-            // only the panel has -- the page dots, the minus badges,
-            // an update pie -- fades in instead of popping into
-            // being in the settle's frame. Closing runs it back the
-            // same way as the shrink starts. Scoped to `showsPanel`
-            // alone, so the zoom's own motion keeps its spring and
-            // a drag let out of the folder still hides at once.
+            // The settle hand-over: the panel fades in over the
+            // zoom's icons standing whole under it, and the zoom
+            // only goes once the panel stands opaque -- two
+            // copies crossfading at once dimmed the icons a
+            // quarter of the way through (half over half is
+            // three quarters), the flash on open. What only the
+            // panel has -- the page dots, the minus badges, an
+            // update pie -- still fades in instead of popping.
+            // Closing runs it back: the zoom stands whole again
+            // in the shrink's first frame and the panel fades
+            // out over it, no dip either way. Scoped to
+            // `showsPanel` alone, so the zoom's own motion
+            // keeps its spring and a drag let out of the folder
+            // still hides at once.
             HomeFolderPanel(id: id, folder: folder, metrics: metrics, folderMetrics: folderMetrics, zoomNamespace: zoomNamespace)
                 .position(x: panel.midX, y: panel.midY)
                 .opacity(showsPanel ? 1 : 0)
@@ -137,16 +142,50 @@ struct HomeFolderContent: View {
                 totalCount: page == 0 ? folder.items.count : nil
             )
                 .opacity(showsPanel || isLetOut ? 0 : 1)
-                .animation(.easeOut(duration: 0.18), value: showsPanel)
+                // Out only after the panel's fade lands, and
+                // back whole at once on the close: see above.
+                .animation(showsPanel && !isLetOut
+                           ? .easeOut(duration: 0.01).delay(0.18) : nil,
+                           value: showsPanel)
         }
         .frame(width: metrics.size.width, height: metrics.size.height, alignment: .topLeading)
         // While it shows, VoiceOver stays in the folder, as it stays in search.
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(isShown ? .isModal : [])
         .onAppear(perform: zoomOut)
+        .task(id: id) { await logIconsReady() }
+    }
+
+    /// The folder timing log's ready point: when every app
+    /// icon on the first page stands drawn. Already drawn
+    /// at the appear, it says so at once; a picture still
+    /// drawing is waited for in short steps, bounded, and
+    /// the wait is the number that says whether the flash
+    /// was the drawing or the hand-over.
+    @MainActor
+    private func logIconsReady() async {
+        let start = Date.timeIntervalSinceReferenceDate
+        while !Task.isCancelled {
+            let ready = model.folderPageIconsReady(id)
+            if ready.ready >= ready.total {
+                LCNavLog("[LCTime] folder iconsReady id=%@ ready=%d/%d waitedMs=%d",
+                         id, ready.ready, ready.total,
+                         Int((Date.timeIntervalSinceReferenceDate - start) * 1000))
+                return
+            }
+            if Date.timeIntervalSinceReferenceDate - start > 2 {
+                LCNavLog("[LCTime] folder iconsReadyTimeout id=%@ ready=%d/%d",
+                         id, ready.ready, ready.total)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     private func zoomOut() {
+        LCNavLog("[LCTime] folder viewAppear id=%@ shown=%@ settled=%@",
+                 id, model.isFolderShown ? "yes" : "no",
+                 model.isFolderSettled ? "yes" : "no")
         withAnimation(HomeDesign.folderZoom) {
             isOut = true
         } completion: {

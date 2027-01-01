@@ -161,8 +161,18 @@
     DecoratedAppSceneViewController *first = [self windowInSnapSlot:1 hostView:hostView excluding:nil];
     DecoratedAppSceneViewController *second = [self windowInSnapSlot:2 hostView:hostView excluding:nil];
     if (!first || !second) return;
-    [first dismissLights];
-    [second dismissLights];
+    // Both halves travel: both scenes stand under a
+    // foreground hold for the swap and a beat past its
+    // landing, so neither guest's redraw is interrupted
+    // by a background diff mid-swap. Expanded either way,
+    // decided before the travel, no collapse spring
+    // beside it.
+    NSUInteger firstHold = [first lc_takeStandingForegroundHold];
+    NSUInteger secondHold = [second lc_takeStandingForegroundHold];
+    [first setLightsExpanded:YES animated:NO];
+    [second setLightsExpanded:YES animated:NO];
+    [first lc_releaseStandingForegroundHold:firstHold afterDelay:0.85];
+    [second lc_releaseStandingForegroundHold:secondHold afterDelay:0.85];
     first.snapSlot = 2;
     second.snapSlot = 1;
     // Each window keeps the size it had; the split flips with them.
@@ -418,6 +428,17 @@
 /// comes in from rest, as it always has.
 - (void)snapToSlot:(NSInteger)slot showPicker:(BOOL)showPicker velocity:(CGPoint)velocity {
     if (slot != 1 && slot != 2) return;
+    // Standing hold from the entry, as maximizeWindow:
+    // the cover dismissal below recurses into this method,
+    // and its reparent, the occupant's float-out and the
+    // travel all stand under a hold, so no background diff
+    // interrupts the redraw. The recursive call (or the
+    // occupant's own door) takes the next generation; the
+    // landing releases the one standing then. A hidden
+    // window picked into a half is coming on stage, so it
+    // is held too -- unlike a maximize of a window nobody
+    // is placing, this door is the placing.
+    NSUInteger holdGeneration = [self lc_takeStandingForegroundHold];
     if (self.zoomSnapshotVC) {
         // Out of full screen first, app still running, then the half as usual:
         // a split window under a zoom picture would keep the picture's strips
@@ -471,7 +492,9 @@
         [self restoreSplitLinkagePartnerToSlot:3 - slot];
         showPicker = NO;
     }
-    [self dismissLights];
+    // Expanded into the half, decided before the travel:
+    // no collapse spring beside the window's own.
+    [self setLightsExpanded:YES animated:NO];
     [self hideSnapPreview];
     [self dismissSplitPicker];
     if (self.snapSlot == 0 && !self.isMaximized) {
@@ -506,8 +529,6 @@
     // Before the spring: backdrop/divider fade with the
     // travel, not a turn behind it.
     [self refreshSplitDivider];
-    NSUInteger holdGeneration = self.view.hidden
-        ? 0 : [self lc_takeStandingForegroundHold];
     [UIView animateWithDuration:LCWindowTransitionDuration delay:0 usingSpringWithDamping:1.0 initialSpringVelocity:LCSpringVelocityForThrow(velocity, displacement) options:UIViewAnimationOptionBeginFromCurrentState animations:^{
         self.view.frame = frame;
         self.view.alpha = 1;
@@ -657,7 +678,7 @@
 // Back to the floating small window: the frame from before it
 // snapped or maximized, or a default centred small window when
 // there is none. The menu's 小窗 is the green dot's shrink by
-// another name and runs the same mechanism whole: the dots
+// another name and runs the same mechanism whole: expanded
 // decided before the travel, one animation block writing
 // frame, border, handle, corners, the guest's one settings
 // push and the capsule's translation together, the same
@@ -665,6 +686,12 @@
 // floating (a split partner is promoted first), where the
 // green dot returns a half to its half.
 - (void)restoreSmallWindow {
+    // Standing hold from the entry, as maximizeWindow:
+    // the cover dismissal below recurses into this method
+    // and the partner promotion and travel after it all
+    // stand under a hold. A hidden window is not woken.
+    NSUInteger holdGeneration = self.view.hidden
+        ? 0 : [self lc_takeStandingForegroundHold];
     // Leaving maximized clears any minimized word at the
     // setter below, so video resumes in the small window.
     if (self.zoomSnapshotVC) {
@@ -677,11 +704,11 @@
     if (self.isStashed) {
         [self unstashAnimated:NO];
     }
-    // The dots, decided before anything travels, as the
-    // green shrink decides them -- not a spring started
-    // here for the travel to strip, and none after the
-    // landing either.
-    [self setLightsExpanded:NO animated:NO];
+    // Expanded, decided before anything travels, as the
+    // green shrink decides it -- already expanded on that
+    // door, so a no-op there, and no spring started here
+    // for the travel to strip, none after the landing.
+    [self setLightsExpanded:YES animated:NO];
     [self hideSnapPreview];
     [self dismissSplitPicker];
     self.isOpeningIntoSplitSlot = NO;
@@ -722,8 +749,6 @@
     // The guest told its new size inside the animation, not
     // debounced into it (see maximizeWindow).
     self.appSceneVC.shouldSkipDebounceOnce = YES;
-    NSUInteger holdGeneration = self.view.hidden
-        ? 0 : [self lc_takeStandingForegroundHold];
     __weak typeof(self) weakSelf = self;
     [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
         self.view.frame = frame;

@@ -60,16 +60,17 @@ extension EdgePinchDismissDriver {
                 // in this same touch is never re-read as a
                 // velocity commit to the cards.
                 pauseTakenBackThisTouch = true
-                // The pause claimed neither blur nor bar, so
-                // taking it back switches nothing visible:
-                // the blur is the cover's and the gesture's
+                // The pause claimed no blur, so taking it back
+                // answers for none: the blur is the cover's and
+                // the gesture's
                 // (the zoom blur standing from began, or the
                 // clear layer warmed there for the cards),
                 // and re-asking it here only re-armed its
                 // placement follow into the spring-back,
                 // whose reparent rebuilt the animator round
-                // the returning picture. Only the warmed
-                // window goes.
+                // the returning picture. The warmed window goes,
+                // and with it the bar the pause faded comes back
+                // (cancelPrewarmedWindow, no cards standing).
                 HomeAppSwitcher.cancelPrewarmedWindow()
                 LCNavLog("[LCNav] %@ hold disarmed: pulled back to the rim travel=%.0f", diagnosticLabel, travel)
             } else {
@@ -246,13 +247,11 @@ extension EdgePinchDismissDriver {
         armedEdge = startEdge
         onHoldArmedMoved?(currentScale, armedRect)
         HomeAppSwitcher.pauseArmedHaptic()
-        // No ground blur from the haptic, and no status-bar
-        // claim (pauseArmedHaptic): the pause is the hand still
-        // deciding, and raising both here meant a hand that
-        // slid back in or let go into a spring-back watched
-        // the ground blur and clear and the bar fade out and
-        // back around a picture that ended where it started
-        // -- the flash on sliding in and back out. Where the
+        // No ground blur from the haptic (pauseArmedHaptic
+        // fades only the bar): raising the blur here meant a
+        // hand that slid back in or let go into a spring-back
+        // watched the ground blur and clear around a picture
+        // that ended where it started. Where the
         // zoom-blur setting already blurred the ground at
         // began, that stands untouched either way. The cards'
         // entrance pins the one live layer and fades it on
@@ -432,7 +431,9 @@ extension EdgePinchDismissDriver {
         guard onHold?(armedScale, armedEdge) == true else {
             holdConsumed = false
             // No blur answer: the pause claimed none, and
-            // the ordinary release below owns the ground
+            // the ordinary release below owns the ground;
+            // the bar it faded comes back with the warmed
+            // window where no cards stand.
             // from here -- a close fades it, a spring-back
             // leaves the cover's standing.
             HomeAppSwitcher.cancelPrewarmedWindow()

@@ -7,8 +7,9 @@
 //  The foreground-only standing scene hold, restored from the
 //  Dec 27 mechanism (e304590): while a hold stands, every scene
 //  settings update -- the hosting controller's included, through
-//  the named doors and the generic doors found on the class at
-//  runtime -- is forced back to foreground, no deactivation
+//  the named doors and the generic doors on the exact allowlist
+//  below (updateUISettingsWithBlock:, updateSettings:, pb_update:
+//  and activate:) -- is forced back to foreground, no deactivation
 //  reasons, after its own block ran; the door-exit reassert and
 //  the watchdog answer whatever lands after. Geometry,
 //  orientation and safe area pass through untouched. There is
@@ -89,18 +90,14 @@ static void LCInstallFluidSliderInteractionFix(void) {
 /// names these, and every one is swizzled only if it exists.
 - (void)performUpdate:(void (^)(UIMutableApplicationSceneSettings *settings, FBSSceneTransitionContext *context))updateBlock;
 - (void)hook_performUpdate:(void (^)(UIMutableApplicationSceneSettings *settings, FBSSceneTransitionContext *context))updateBlock;
-- (void)hook_configureParameters:(void (^)(FBSMutableSceneParameters *parameters))parametersBlock;
-- (void)activate;
-- (void)hook_activate;
-- (void)activateWithTransitionContext:(id)context;
-- (void)hook_activateWithTransitionContext:(id)context;
 /// The activation this system really has (device log, iOS 27:
 /// activate:(v24@0:8@?16) — there is no bare activate, which is
 /// why the old hold logged "has no activate" and guarded nothing).
 /// Its block is the same (settings, context) update block the
 /// neighbouring performUpdate: takes; the generic door machinery
-/// below hooks it by its runtime encoding, and this declaration is
-/// only for repaying a suppressed activation with an empty block.
+/// below hooks it by exact name and its runtime encoding. A
+/// foreground hold never suppresses it: it passes through with
+/// its block wrapped, like every generic door.
 - (void)activate:(void (^)(id settings, id context))updateBlock;
 @end
 
@@ -140,6 +137,93 @@ static LCSceneHoldState *LCSceneHoldStateForScene(FBScene *scene, BOOL create) {
     return state;
 }
 
+
+#pragma mark - Runtime encodings (the doors are private; nothing is guessed)
+
+/// One type out of an Objective-C encoding, as a short token:
+/// "v", "@", "@?" (block), ":", "B", "Q", "{" (struct), "^", ...
+/// Qualifiers are skipped, class names and struct bodies with them.
+static const char *LCSkipTypeEncoding(const char *p, NSString **token) {
+    while(*p && strchr("rnNoORVA", *p)) p++;
+    if(!*p) { *token = nil; return p; }
+    char c = *p;
+    if(c == '@') {
+        if(p[1] == '?') { *token = @"@?"; return p + 2; }
+        if(p[1] == '"') {
+            const char *end = strchr(p + 2, '"');
+            *token = @"@";
+            return end ? end + 1 : p + 1;
+        }
+        *token = @"@";
+        return p + 1;
+    }
+    if(c == '{' || c == '(' || c == '[') {
+        char close = c == '{' ? '}' : c == '(' ? ')' : ']';
+        int depth = 0;
+        while(*p) {
+            if(*p == c) depth++;
+            else if(*p == close && --depth == 0) { p++; break; }
+            p++;
+        }
+        *token = [NSString stringWithFormat:@"%c", c];
+        return p;
+    }
+    if(c == '^') {
+        NSString *ignored = nil;
+        const char *end = LCSkipTypeEncoding(p + 1, &ignored);
+        *token = @"^";
+        return end;
+    }
+    if(c == 'b') { // bitfield, width follows
+        p++;
+        while(isdigit((unsigned char)*p)) p++;
+        *token = @"b";
+        return p;
+    }
+    *token = [NSString stringWithFormat:@"%c", c];
+    return p + 1;
+}
+
+/// "v24@0:8@?16" -> [v, @, :, @?]. Offsets are dropped; a method's
+/// tokens are return, self, _cmd, then its arguments, and a block's
+/// are return, the block itself, then its arguments.
+static NSArray<NSString *> *LCParseTypeEncoding(const char *encoding) {
+    if(!encoding) return @[];
+    NSMutableArray<NSString *> *tokens = [NSMutableArray array];
+    const char *p = encoding;
+    while(*p) {
+        while(*p && (isdigit((unsigned char)*p) || *p == ' ')) p++;
+        if(!*p) break;
+        NSString *token = nil;
+        p = LCSkipTypeEncoding(p, &token);
+        if(token) [tokens addObject:token];
+    }
+    return tokens;
+}
+
+static BOOL LCObjectIsBlock(id object) {
+    static Class blockClass;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ blockClass = NSClassFromString(@"NSBlock"); });
+    return object && blockClass && [object isKindOfClass:blockClass];
+}
+
+/// A block's own signature, from its descriptor (the public block
+/// ABI), or NULL when it carries none. This is what lets a private
+/// door's block be wrapped in its real shape instead of a guessed
+/// one: a (settings, context) mutator, a completion and a
+/// context-returning transition block all arrive as @? and only the
+/// signature tells them apart.
+static const char *LCBlockSignature(id block) {
+    if(!LCObjectIsBlock(block)) return NULL;
+    struct { void *isa; int flags; int reserved; void *invoke; void *descriptor; } *literal =
+        (__bridge void *)block;
+    enum { LCBlockHasCopyDispose = 1 << 25, LCBlockHasSignature = 1 << 30 };
+    if(!(literal->flags & LCBlockHasSignature) || !literal->descriptor) return NULL;
+    char *descriptor = (char *)literal->descriptor + sizeof(uintptr_t) * 2;
+    if(literal->flags & LCBlockHasCopyDispose) descriptor += sizeof(void *) * 2;
+    return *(const char **)descriptor;
+}
 
 /// While a hold stands, forces foreground/no-deactivation
 /// back into this update after its own block ran. Writes
@@ -506,15 +590,15 @@ void hook_FBScene_updateSettingsWithTransitionBlock(FBScene* self, SEL _cmd, UIA
     LCSceneDoorExitAndReassert(self, @"updateSettingsWithTransitionBlock");
 }
 
-/// The activating doors, which the hold never guarded. Everything
+/// The activating update, which the hold never guarded. Everything
 /// above governs updates that leave activation alone; a hosting
 /// controller hung back on the host activates its scene a beat
-/// later, on its own, and that activation — an activating update,
-/// a parameters reconfigure, or activate in so many words — is what
-/// flip a held guest out of the foreground, with the watchdog
-/// only ever answering after the fact. The update and the
-/// reconfigure get the hold inside their own blocks and the
-/// reassert on return, like every other door.
+/// later, on its own, and that activation is what can flip a held
+/// guest out of the foreground, with the watchdog only ever
+/// answering after the fact. It gets the hold inside its own block
+/// and the reassert on return, like every other door. The other
+/// activating door this system really has, activate:, is on the
+/// generic allowlist below.
 void hook_FBScene_performUpdate(FBScene* self, SEL _cmd, void (^updateBlock)(UIMutableApplicationSceneSettings *, FBSSceneTransitionContext *)) {
     LCSceneDoorEnter(self);
     if(!updateBlock) {
@@ -532,42 +616,292 @@ void hook_FBScene_performUpdate(FBScene* self, SEL _cmd, void (^updateBlock)(UIM
     LCSceneDoorExitAndReassert(self, @"performUpdate");
 }
 
-void hook_FBScene_configureParameters(FBScene* self, SEL _cmd, void (^parametersBlock)(FBSMutableSceneParameters *)) {
-    LCSceneDoorEnter(self);
-    if(!parametersBlock) {
-        [self hook_configureParameters:parametersBlock];
-        LCSceneDoorExitAndReassert(self, @"configureParameters");
+#pragma mark - The generic doors, by exact name
+
+/// The named doors above were a list somebody wrote from headers,
+/// and on this system the list is wrong. The device log that
+/// proved it: "FBScene has no activate on this system" beside an
+/// inventory carrying activate:(v24@0:8@?16), pb_update:,
+/// updateUISettingsWithBlock: and updateSettings: -- none of them
+/// hooked. UIKit's hosting controller writes through its own
+/// UI-settings door, so a foreground hold guarding only the header
+/// list was never consulted at all: its background diff for a
+/// window changing parents landed unanswered and the pin after the
+/// swap resumed the video -- paused, then playing again, every
+/// time.
+///
+/// So those four doors -- and only those four, by exact name, in
+/// LCInstallGenericSceneHooks below -- get the same hold: blocks
+/// wrapped in the shape their own signature declares, settings
+/// objects forced before the original sees them, and the outermost
+/// door reasserting on the way out. No hold standing, every one of
+/// them passes straight through untouched: no block wrapped, no
+/// object probed, nothing recorded, so scene birth and every
+/// ordinary launch update take exactly the path they took before
+/// these hooks existed. A renamed door on the next system is named
+/// by the inventory line and added to the allowlist in so many
+/// words, never guessed by substring.
+/// The hold, applied to whatever a door carried: a settings object
+/// in so many words, or — under a hold only — an object carrying
+/// one. Anything else
+/// (a transition context, an error, a client-settings object with
+/// no foreground) is left exactly as it came.
+static void LCSceneApplyHoldToObject(FBScene *scene, id object, NSString *via) {
+    if(!scene || !object || object == NSNull.null || LCObjectIsBlock(object)) return;
+    if([object respondsToSelector:@selector(isForeground)]
+       && [object respondsToSelector:@selector(setForeground:)]) {
+        LCSceneApplyHold(scene, object, via);
         return;
     }
-    __weak FBScene *weakScene = self;
-    [self hook_configureParameters:^(FBSMutableSceneParameters *parameters) {
-        parametersBlock(parameters);
-        // Settings in place: the mutable parameters' own settings
-        // object, which ApplyHold leaves exactly as it came if this
-        // system shapes it without the foreground accessors. Only
-        // under a hold, unlike the update doors: a reconfigure is
-        // also how a scene is born, and its initial settings are
-        // not ours to force before any hold stands.
-        if(LCSceneHasActiveHold(weakScene)) {
-            LCSceneApplyHold(weakScene, parameters.settings, @"configureParameters");
+    if(LCSceneHasActiveHold(scene) && [object respondsToSelector:@selector(settings)]) {
+        id settings = ((id (*)(id, SEL))objc_msgSend)(object, @selector(settings));
+        if(settings && settings != object
+           && [settings respondsToSelector:@selector(isForeground)]
+           && [settings respondsToSelector:@selector(setForeground:)]) {
+            LCSceneApplyHold(scene, settings, via);
         }
-    }];
-    LCSceneDoorExitAndReassert(self, @"configureParameters");
+    }
 }
 
-/// Activation under a foreground hold passes untouched; the
-/// door-exit reassert answers whatever it flipped.
-void hook_FBScene_activate(FBScene* self, SEL _cmd) {
-    LCSceneDoorEnter(self);
-    [self hook_activate];
-    LCSceneDoorExitAndReassert(self, @"activate");
+static void LCSceneLogDoorOnce(NSString *key, NSString *line) {
+    static NSMutableSet<NSString *> *logged;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ logged = [NSMutableSet set]; });
+    @synchronized(logged) {
+        if([logged containsObject:key]) return;
+        [logged addObject:key];
+    }
+    LCNavLogF(@"%@", line);
 }
 
-void hook_FBScene_activateWithTransitionContext(FBScene* self, SEL _cmd, id context) {
-    LCSceneDoorEnter(self);
-    [self hook_activateWithTransitionContext:context];
-    LCSceneDoorExitAndReassert(self, @"activateWithTransitionContext:");
+/// A private door's block, wrapped so the hold lands after its own
+/// work — in the block's real shape, read from its signature. A
+/// shape this does not cover (a scalar argument, no signature at
+/// all) passes through unwrapped and is logged once; the door's
+/// reassert on return is what covers it then.
+static id LCWrapSceneBlock(FBScene *scene, id block, NSString *via) {
+    const char *signature = LCBlockSignature(block);
+    NSArray<NSString *> *tokens = signature ? LCParseTypeEncoding(signature) : @[];
+    if(tokens.count < 2) {
+        LCSceneLogDoorOnce([via stringByAppendingString:@"|nosig"],
+            [NSString stringWithFormat:@"[LCNav] scene door %@ block has no signature; left unwrapped, reassert covers it", via]);
+        return block;
+    }
+    NSArray<NSString *> *arguments = [tokens subarrayWithRange:NSMakeRange(2, tokens.count - 2)];
+    BOOL objectsOnly = YES;
+    for(NSString *token in arguments) {
+        if(![token isEqualToString:@"@"] && ![token isEqualToString:@"@?"]) objectsOnly = NO;
+    }
+    BOOL returnsVoid = [tokens[0] isEqualToString:@"v"];
+    BOOL returnsObject = [tokens[0] isEqualToString:@"@"] || [tokens[0] isEqualToString:@"@?"];
+    if(!objectsOnly || arguments.count > 3 || (!returnsVoid && !returnsObject)) {
+        LCSceneLogDoorOnce([NSString stringWithFormat:@"%@|%s", via, signature],
+            [NSString stringWithFormat:@"[LCNav] scene door %@ block shape %s not wrapped; reassert covers it", via, signature]);
+        return block;
+    }
+    LCSceneLogDoorOnce([NSString stringWithFormat:@"%@|%s", via, signature],
+        [NSString stringWithFormat:@"[LCNav] scene door %@ block %s wrapped under the hold", via, signature]);
+    __weak FBScene *weakScene = scene;
+    id wrapper = nil;
+    if(returnsVoid) {
+        switch(arguments.count) {
+            case 0: {
+                void (^original)(void) = (void (^)(void))block;
+                // A completion: whatever the update did after its
+                // door returned is standing by now, so ask again.
+                wrapper = ^void(void) { original(); LCSceneReassertHold(weakScene, via); };
+                break;
+            }
+            case 1: {
+                void (^original)(id) = (void (^)(id))block;
+                wrapper = ^void(id a) { original(a); LCSceneApplyHoldToObject(weakScene, a, via); };
+                break;
+            }
+            case 2: {
+                void (^original)(id, id) = (void (^)(id, id))block;
+                wrapper = ^void(id a, id b) {
+                    original(a, b);
+                    LCSceneApplyHoldToObject(weakScene, a, via);
+                    LCSceneApplyHoldToObject(weakScene, b, via);
+                };
+                break;
+            }
+            default: {
+                void (^original)(id, id, id) = (void (^)(id, id, id))block;
+                wrapper = ^void(id a, id b, id c) {
+                    original(a, b, c);
+                    LCSceneApplyHoldToObject(weakScene, a, via);
+                    LCSceneApplyHoldToObject(weakScene, b, via);
+                    LCSceneApplyHoldToObject(weakScene, c, via);
+                };
+                break;
+            }
+        }
+    } else {
+        switch(arguments.count) {
+            case 0: {
+                id (^original)(void) = (id (^)(void))block;
+                wrapper = ^id(void) { return original(); };
+                break;
+            }
+            case 1: {
+                id (^original)(id) = (id (^)(id))block;
+                wrapper = ^id(id a) {
+                    id result = original(a);
+                    LCSceneApplyHoldToObject(weakScene, a, via);
+                    return result;
+                };
+                break;
+            }
+            case 2: {
+                id (^original)(id, id) = (id (^)(id, id))block;
+                wrapper = ^id(id a, id b) {
+                    id result = original(a, b);
+                    LCSceneApplyHoldToObject(weakScene, a, via);
+                    LCSceneApplyHoldToObject(weakScene, b, via);
+                    return result;
+                };
+                break;
+            }
+            default: {
+                id (^original)(id, id, id) = (id (^)(id, id, id))block;
+                wrapper = ^id(id a, id b, id c) {
+                    id result = original(a, b, c);
+                    LCSceneApplyHoldToObject(weakScene, a, via);
+                    LCSceneApplyHoldToObject(weakScene, b, via);
+                    LCSceneApplyHoldToObject(weakScene, c, via);
+                    return result;
+                };
+                break;
+            }
+        }
+    }
+    return wrapper ? [wrapper copy] : block;
 }
+
+/// No door here is ever rerouted. An earlier build answered an
+/// outermost updateSettings: by running its block through
+/// _performUpdateWithoutActivation: instead, so the activation
+/// half UIKit runs after the block could never tell the guest it
+/// was in front for one turn; on device that same guest then took
+/// the whole host down entering the cards. A private call answered
+/// in a shape its caller never asked for is exactly the sort of
+/// thing UIKit may only punish a turn or two later, when the
+/// hosting controller next reads a scene it believes it activated.
+/// That cannot be proven safe from here, so it is not done in any
+/// direction: every generic door is an ordinary update door, its
+/// block wrapped and the hold applied inside it, the door-exit
+/// reassert answering whatever UIKit flipped after.
+
+/// What a generic door does before its original: the arguments to
+/// pass on, blocks wrapped and settings already forced. Nothing is
+/// swallowed, rerouted or dropped, with or without a hold -- a
+/// foreground hold only forces the settings an update carries
+/// back to foreground inside that same update.
+static NSArray *LCScenePrepareDoor(FBScene *scene, NSString *name, NSArray *arguments) {
+    // No hold, no intervention: the original arguments go on
+    // exactly as they came -- no block wrapped, no object probed,
+    // nothing recorded. (The IMP below already passes straight
+    // through with no hold; this is the same word said where the
+    // wrapping would happen, so neither can drift from it.)
+    if(!LCSceneHasActiveHold(scene)) return arguments;
+    NSMutableArray *prepared = [NSMutableArray arrayWithCapacity:arguments.count];
+    for(id argument in arguments) {
+        if(argument == NSNull.null) {
+            [prepared addObject:argument];
+        } else if(LCObjectIsBlock(argument)) {
+            [prepared addObject:LCWrapSceneBlock(scene, argument, name) ?: argument];
+        } else {
+            LCSceneApplyHoldToObject(scene, argument, name);
+            [prepared addObject:argument];
+        }
+    }
+    return prepared;
+}
+
+static id LCDoorArgument(NSArray *arguments, NSUInteger index) {
+    id argument = arguments[index];
+    return argument == NSNull.null ? nil : argument;
+}
+
+/// One implementation per arity, objects and blocks only — the
+/// installer has already refused every other encoding, so no
+/// scalar is ever read out of a register it was not passed in.
+static IMP LCSceneGenericDoorIMP(NSString *name, SEL hook, NSUInteger argumentCount) {
+    switch(argumentCount) {
+        case 0:
+            return imp_implementationWithBlock(^(FBScene *scene) {
+                if(!LCSceneHasActiveHold(scene)) {
+                    ((void (*)(id, SEL))objc_msgSend)(scene, hook);
+                    return;
+                }
+                LCSceneDoorEnter(scene);
+                if(LCScenePrepareDoor(scene, name, @[])) {
+                    ((void (*)(id, SEL))objc_msgSend)(scene, hook);
+                }
+                LCSceneDoorExitAndReassert(scene, name);
+            });
+        case 1:
+            return imp_implementationWithBlock(^(FBScene *scene, id a) {
+                if(!LCSceneHasActiveHold(scene)) {
+                    ((void (*)(id, SEL, id))objc_msgSend)(scene, hook, a);
+                    return;
+                }
+                LCSceneDoorEnter(scene);
+                NSArray *arguments = LCScenePrepareDoor(scene, name, @[a ?: NSNull.null]);
+                if(arguments) ((void (*)(id, SEL, id))objc_msgSend)(scene, hook, LCDoorArgument(arguments, 0));
+                LCSceneDoorExitAndReassert(scene, name);
+            });
+        case 2:
+            return imp_implementationWithBlock(^(FBScene *scene, id a, id b) {
+                if(!LCSceneHasActiveHold(scene)) {
+                    ((void (*)(id, SEL, id, id))objc_msgSend)(scene, hook, a, b);
+                    return;
+                }
+                LCSceneDoorEnter(scene);
+                NSArray *arguments = LCScenePrepareDoor(scene, name,
+                    @[a ?: NSNull.null, b ?: NSNull.null]);
+                if(arguments) {
+                    ((void (*)(id, SEL, id, id))objc_msgSend)(scene, hook,
+                        LCDoorArgument(arguments, 0), LCDoorArgument(arguments, 1));
+                }
+                LCSceneDoorExitAndReassert(scene, name);
+            });
+        case 3:
+            return imp_implementationWithBlock(^(FBScene *scene, id a, id b, id c) {
+                if(!LCSceneHasActiveHold(scene)) {
+                    ((void (*)(id, SEL, id, id, id))objc_msgSend)(scene, hook, a, b, c);
+                    return;
+                }
+                LCSceneDoorEnter(scene);
+                NSArray *arguments = LCScenePrepareDoor(scene, name,
+                    @[a ?: NSNull.null, b ?: NSNull.null, c ?: NSNull.null]);
+                if(arguments) {
+                    ((void (*)(id, SEL, id, id, id))objc_msgSend)(scene, hook,
+                        LCDoorArgument(arguments, 0), LCDoorArgument(arguments, 1),
+                        LCDoorArgument(arguments, 2));
+                }
+                LCSceneDoorExitAndReassert(scene, name);
+            });
+        default:
+            return imp_implementationWithBlock(^(FBScene *scene, id a, id b, id c, id d) {
+                if(!LCSceneHasActiveHold(scene)) {
+                    ((void (*)(id, SEL, id, id, id, id))objc_msgSend)(scene, hook, a, b, c, d);
+                    return;
+                }
+                LCSceneDoorEnter(scene);
+                NSArray *arguments = LCScenePrepareDoor(scene, name,
+                    @[a ?: NSNull.null, b ?: NSNull.null, c ?: NSNull.null, d ?: NSNull.null]);
+                if(arguments) {
+                    ((void (*)(id, SEL, id, id, id, id))objc_msgSend)(scene, hook,
+                        LCDoorArgument(arguments, 0), LCDoorArgument(arguments, 1),
+                        LCDoorArgument(arguments, 2), LCDoorArgument(arguments, 3));
+                }
+                LCSceneDoorExitAndReassert(scene, name);
+            });
+    }
+}
+
 
 /// What this system's FBScene really offers, one line at init: every
 /// method of the class and its superclasses naming an update, an
@@ -672,6 +1006,72 @@ static void LCSwizzleSceneMethod(Class sceneClass, SEL original, SEL hook, IMP i
     LCSwizzleSceneMethodCore(sceneClass, original, hook, implementation, argumentCount, YES);
 }
 
+/// The doors beyond the named list that the hosting controller
+/// really writes through, by exact name only -- the four the
+/// device inventory proved (see the generic-machinery comment
+/// above). This used to be a runtime enumeration of every method
+/// whose name merely contained update/activate/settings, which
+/// hooked an unknown set of private methods, wrapped every block
+/// they carried even with no hold standing, and is the surface
+/// multitask launch started crashing on in build 205 (204, with
+/// only the six named doors, launched fine). An exact allowlist
+/// is enumerable in the log and in review; a renamed door on a
+/// future system is named by the inventory line and added here
+/// in so many words, never guessed by substring.
+static void LCInstallGenericSceneHooks(Class sceneClass) {
+    NSString *doors[] = {
+        @"updateUISettingsWithBlock:",
+        @"updateSettings:",
+        @"pb_update:",
+        @"activate:",
+    };
+    NSMutableArray<NSString *> *installed = [NSMutableArray array];
+    NSMutableArray<NSString *> *skipped = [NSMutableArray array];
+    for(NSUInteger d = 0; d < sizeof(doors) / sizeof(doors[0]); d++) {
+        NSString *name = doors[d];
+        Method method = class_getInstanceMethod(sceneClass, NSSelectorFromString(name));
+        if(!method) {
+            [skipped addObject:[NSString stringWithFormat:@"%@(absent)", name]];
+            continue;
+        }
+        const char *encoding = method_getTypeEncoding(method);
+        NSArray<NSString *> *tokens = LCParseTypeEncoding(encoding);
+        // Strict shape: void return, self, _cmd, then 1-2 object
+        // or block arguments, and the selector's colon count must
+        // agree with the argument count (a variadic or otherwise
+        // differently-shaped private method is left alone).
+        NSUInteger colons = [[name componentsSeparatedByString:@":"] count] - 1;
+        NSArray<NSString *> *arguments = tokens.count >= 3
+            ? [tokens subarrayWithRange:NSMakeRange(3, tokens.count - 3)] : @[];
+        BOOL shape = tokens.count >= 4 && [tokens[0] isEqualToString:@"v"]
+            && [tokens[1] isEqualToString:@"@"] && [tokens[2] isEqualToString:@":"]
+            && arguments.count >= 1 && arguments.count <= 2
+            && arguments.count == colons;
+        for(NSString *token in arguments) {
+            if(![token isEqualToString:@"@"] && ![token isEqualToString:@"@?"]) shape = NO;
+        }
+        if(!shape) {
+            [skipped addObject:[NSString stringWithFormat:@"%@(%s)", name, encoding ?: "?"]];
+            continue;
+        }
+        SEL hook = NSSelectorFromString([@"lc_hold_" stringByAppendingString:name]);
+        LCSwizzleSceneMethod(sceneClass, NSSelectorFromString(name), hook,
+                             LCSceneGenericDoorIMP(name, hook, arguments.count),
+                             arguments.count);
+        if(class_getInstanceMethod(sceneClass, hook)) {
+            [installed addObject:name];
+        } else {
+            [skipped addObject:[NSString stringWithFormat:@"%@(install-failed)", name]];
+        }
+    }
+    LCNavLogF(@"[LCNav] scene hold generic doors installed (%lu): %@",
+              (unsigned long)installed.count, [installed componentsJoinedByString:@" "]);
+    if(skipped.count) {
+        LCNavLogF(@"[LCNav] scene hold door candidates skipped, absent or encoding not void-and-objects (%lu): %@",
+                  (unsigned long)skipped.count, [skipped componentsJoinedByString:@" "]);
+    }
+}
+
 void UIKitFixesInit(void) {
     if (@available(iOS 17.0, *)) {
         LCInstallFluidSliderInteractionFix();
@@ -699,14 +1099,14 @@ void UIKitFixesInit(void) {
         LCSwizzleSceneMethod(FBSceneClass, @selector(performUpdate:),
                              @selector(hook_performUpdate:),
                              (IMP)hook_FBScene_performUpdate, 1);
-        LCSwizzleSceneMethod(FBSceneClass, @selector(configureParameters:),
-                             @selector(hook_configureParameters:),
-                             (IMP)hook_FBScene_configureParameters, 1);
-        LCSwizzleSceneMethod(FBSceneClass, @selector(activate),
-                             @selector(hook_activate),
-                             (IMP)hook_FBScene_activate, 0);
-        LCSwizzleSceneMethod(FBSceneClass, @selector(activateWithTransitionContext:),
-                             @selector(hook_activateWithTransitionContext:),
-                             (IMP)hook_FBScene_activateWithTransitionContext, 1);
+        // configureParameters:, the bare activate and
+        // activateWithTransitionContext: are deliberately not
+        // hooked: configureParameters: is a scene-birth door, and
+        // neither it nor activateWithTransitionContext: is a proven
+        // hosting write door -- both were new in the build multitask
+        // launch started crashing on. The activation this system
+        // really has, activate: with its update block, is in the
+        // allowlist below, after the named hooks so theirs stand.
+        LCInstallGenericSceneHooks(FBSceneClass);
     }
 }

@@ -1910,9 +1910,9 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                     // Home, through the ordinary release below,
                     // whole — its close is guaranteed by the gate
                     // that just read its own line. The warmed
-                    // window goes (`cancelPrewarmedWindow`;
-                    // the haptic claimed neither bar nor blur,
-                    // so nothing visible answers for it); the blur is NOT
+                    // window goes (`cancelPrewarmedWindow`, which
+                    // also gives back the bar the pause faded --
+                    // home is where it stands again); the blur is NOT
                     // restored here, because that close fades it
                     // out on the dismissal's own clock a breath
                     // later, and asking it up or down first could

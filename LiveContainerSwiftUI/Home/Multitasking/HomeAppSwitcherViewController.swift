@@ -1031,10 +1031,10 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// One view hidden by the quarantine, its hidden
     /// state as it stood recorded first so the restore
     /// gives back exactly that. The one step that hides
-    /// the cover branch and its siblings alike -- no
-    /// pre-hide before the measurements (which recorded
-    /// the cover as already hidden and left it so past
-    /// the restore), no second hide after the pass.
+    /// the cover itself (the quarantine's first action),
+    /// its branch and its siblings alike -- recorded once,
+    /// so a later pass never re-records a view this hide
+    /// already took as though it had stood hidden.
     func quarantineHide(_ view: UIView, isCoverBranch: Bool) {
         if !quarantined.contains(where: { $0.view.view === view }) {
             quarantined.append((WeakView(view), view.isHidden, isCoverBranch))
@@ -1043,13 +1043,21 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     }
 
     func quarantine(_ coverView: UIView) {
+        // First action, before any measurement: the cover
+        // itself hides, recorded as it stood so the teardown
+        // gives it back exactly. The cards are already up
+        // over it (present reveals at once), so every breath
+        // this pass spent measuring -- shrink references, the
+        // still, the dimming search -- with the cover still
+        // showing was the cover springing back under cards
+        // already travelling. The container pass below hides
+        // its branch and siblings besides; quarantineHide
+        // records a view once, so the cover is never recorded
+        // as already hidden by its own first hide.
+        quarantineHide(coverView, isCoverBranch: true)
         LCNavLog("[LCTime] switcher quarantine hideBegin")
         guard isViewLoaded, let window = coverView.window,
               let root = window.rootViewController?.view else {
-            // Nothing else can be quarantined, but the
-            // cover itself still hides -- recorded, so
-            // the teardown gives it back as it stood.
-            quarantineHide(coverView, isCoverBranch: true)
             return
         }
         func ancestors(of v: UIView) -> [UIView] {
@@ -1102,9 +1110,9 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         // cover may hold the presenter off the glass, whose
         // snapshot has no visible content at all. At the
         // release the root is rendered, at the geometry the
-        // hand left, and the cards stand staged over it,
-        // window still hidden until this quarantine whole
-        // reveals them in its own transaction: the one blur
+        // hand left, and the cards are already up over it,
+        // revealed by present in the release's own breath:
+        // the one blur
         // pinned first (already wanted from the pause, so
         // placement only, its fraction untouched), the opaque
         // still directly under it, exempt below and reasserted

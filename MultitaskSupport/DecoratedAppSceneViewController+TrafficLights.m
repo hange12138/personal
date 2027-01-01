@@ -2,15 +2,48 @@
 
 @implementation DecoratedAppSceneViewController (TrafficLights)
 
+#pragma mark - Landscape suppression
+
+/// The host standing landscape -- a full-screen guest's video
+/// turned it, or the phone itself did -- stands the capsule
+/// down whole: not shown and not answering, so no tap, press,
+/// menu row or clock tap can switch this window between full
+/// screen and small while landscape stands. Turning back to
+/// portrait restores the capsule closed, exactly where it
+/// always stands. Read off the window scene the capsule is
+/// actually in (the zoom cover's scene is the host's), falling
+/// back to the status bar's orientation for a window off stage,
+/// whose next visibility pass then already agrees with the
+/// glass it returns to. A guest merely asking landscape inside
+/// a portrait host suppresses nothing: the capsule is the
+/// host's chrome, and the host is what turned.
+- (BOOL)lc_lightsSuppressedForLandscape {
+    UIWindowScene *scene = self.view.window.windowScene;
+    UIInterfaceOrientation orientation = scene
+        ? scene.interfaceOrientation : UIApp.statusBarOrientation;
+    return UIInterfaceOrientationIsLandscape(orientation);
+}
+
 /// The capsule's share of a windowed rotation, inside the
-/// coordinator's alongside block: it stands in every
-/// orientation -- expanded or dots as it stood, answering
-/// throughout -- so the turn only re-places it, on the
-/// turn's own curve. The stash alone stands it down, and
-/// a flight hold keeps its alpha where the hold put it
-/// (the one writer below refuses the raise).
+/// coordinator's alongside block: in portrait it stands
+/// expanded or dots as it stood, answering throughout, so
+/// the turn only re-places it, on the turn's own curve; a
+/// turn into landscape stands it down whole in the same
+/// alongside breath (updateLightsVisibility's flip pass is
+/// the other writer, whichever lands first). The stash
+/// alone also stands it down, and a flight hold keeps its
+/// alpha where the hold put it (the one writer below
+/// refuses the raise).
 - (void)lc_applyLightsWindowedRotationAlongside {
     if (!self.lightsView || self.isStashed) return;
+    if ([self lc_lightsSuppressedForLandscape]) {
+        [self setLightsExpanded:NO animated:NO];
+        if (!self.lightsView.hidden) self.lightsView.hidden = YES;
+        if (self.lightsView.userInteractionEnabled) {
+            self.lightsView.userInteractionEnabled = NO;
+        }
+        return;
+    }
     if (self.lightsView.hidden) self.lightsView.hidden = NO;
     if (!self.lightsView.userInteractionEnabled) {
         self.lightsView.userInteractionEnabled = YES;
@@ -31,6 +64,11 @@
 - (void)lc_setLightsAlpha:(CGFloat)alpha {
     if (!self.lightsView) return;
     if (self.lc_lightsHeldForFlight && alpha > 0) return;
+    // Nor raised against the landscape suppression: a
+    // flight landing as the host stands landscape leaves
+    // the capsule down, and the turn back to portrait
+    // raises it through updateLightsVisibility.
+    if (alpha > 0 && [self lc_lightsSuppressedForLandscape]) return;
     // The standing value writes nothing: visibility and
     // rotation passes ask for the alpha already standing
     // several times a landing, and each write invalidated
@@ -105,17 +143,23 @@
     }
     __weak typeof(self) weakSelf = self;
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray array];
-    // The full-screen/small-window switch is offered in
-    // every orientation, as the capsule itself stands in
-    // every orientation.
-    if (!self.isMaximized) {
+    // No full-screen/small-window switch while landscape stands
+    // (see lc_lightsSuppressedForLandscape): the rows are not
+    // offered, and a menu already up when the host turned
+    // landscape finds its handler refusing the same switch.
+    if (!self.isMaximized && ![self lc_lightsSuppressedForLandscape]) {
         [items addObject:[UIAction actionWithTitle:@"全屏" image:[UIImage systemImageNamed:@"arrow.up.left.and.arrow.down.right"] identifier:nil handler:^(UIAction * _Nonnull action) {
-            [weakSelf maximizeWindow];
+            if (![weakSelf lc_lightsSuppressedForLandscape]) {
+                [weakSelf maximizeWindow];
+            }
         }]];
     }
-    if (self.isMaximized || self.snapSlot != 0) {
+    if ((self.isMaximized || self.snapSlot != 0)
+        && ![self lc_lightsSuppressedForLandscape]) {
         [items addObject:[UIAction actionWithTitle:@"小窗" image:[UIImage systemImageNamed:@"pip"] identifier:nil handler:^(UIAction * _Nonnull action) {
-            [weakSelf restoreSmallWindow];
+            if (![weakSelf lc_lightsSuppressedForLandscape]) {
+                [weakSelf restoreSmallWindow];
+            }
         }]];
     }
     // The halves: top/bottom in portrait, left/right in landscape.
@@ -191,7 +235,8 @@
         return inward && fabs(velocity.x) > fabs(velocity.y);
     }
     if (gestureRecognizer != self.lightsMenuLongPress) return YES;
-    return !self.lightsMenuUp && self.lightsView.window != nil;
+    return !self.lightsMenuUp && self.lightsView.window != nil
+        && ![self lc_lightsSuppressedForLandscape];
 }
 
 /// And nothing beside it may keep it from beginning: the
@@ -529,7 +574,8 @@
     }
     if (sender.state != UIGestureRecognizerStateBegan) return;
     UIWindow *window = self.lightsView.window;
-    if (self.lightsMenuUp || !window) return;
+    if (self.lightsMenuUp || !window
+        || [self lc_lightsSuppressedForLandscape]) return;
     if (self.lightsMenuButton) {
         // A presentation the system declined reported neither
         // callback; its clear anchor is taken back here, at
@@ -902,7 +948,8 @@
         index = [self.trafficButtons indexOfObject:sender];
     }
     if (index == NSNotFound) return;
-    if (!self.lightsExpanded) return;
+    if (!self.lightsExpanded
+        || [self lc_lightsSuppressedForLandscape]) return;
     // The control acts on the tap itself: the pop is a flourish on the dot,
     // not a wait before the window closes or minimizes. The action runs on
     // the next turn of the run loop only so the pop has a frame to start in.
@@ -954,6 +1001,12 @@
 }
 
 - (void)performTrafficLightActionAtIndex:(NSInteger)index {
+    // The dots' one door, refused whole in landscape however it
+    // was reached -- a button event, the clock band's nearest
+    // button, a press that began in portrait and landed after
+    // the turn. Close and minimize go with the green switch:
+    // the capsule does not answer at all while landscape stands.
+    if ([self lc_lightsSuppressedForLandscape]) return;
     if (index == 0) {
         // The red dot is the person's own close: no tombstone
         // stands for this guest afterwards.
@@ -1117,8 +1170,8 @@
     // window's one animation. No size, dot, glyph or
     // glass write runs beside that animation, and no
     // state change is started here: the state was decided
-    // before the travel (expanded growing, dots
-    // shrinking, both shrink doors alike), so the size
+    // before the travel (expanded either way across a
+    // small<->maximized switch), so the size
     // standing is the size it lands. Where a caller
     // collapsed it with a spring (a touch elsewhere
     // mid-travel, a snap) that spring is taken off whole
@@ -1141,6 +1194,9 @@
         // block this alpha rides that same animation.
         [self lc_releaseLightsAfterFlightAnimated:NO];
         if (!expanded) {
+            // Dots in flight only where a touch elsewhere or a
+            // snap collapsed it: a switch itself stands
+            // expanded, so this strip runs for those doors.
             // No arrays built for this: it runs on every
             // layout pass of a frame transition, and the
             // parts and keys it walked were allocated whole
@@ -1315,15 +1371,20 @@
 }
 
 - (void)setLightsExpanded:(BOOL)expanded animated:(BOOL)animated {
-    // Expanding is refused mid frame-transition: the
+    // Expanding is refused in landscape at the state itself, so
+    // no door -- tap, clock, a switch, another window's touch --
+    // can stand the dots up under a hidden capsule and hand
+    // portrait back an expanded one. Collapsing always runs.
+    if (expanded && [self lc_lightsSuppressedForLandscape]) return;
+    // Expanding is also refused mid frame-transition: the
     // capsule only translates in flight, at the size the
     // state decided before the travel gave it (expanded
-    // growing, dots shrinking), and a tap mid-travel
+    // either way across a switch), and a tap mid-travel
     // expanding it on a spring would write its frame on
     // a second clock beside the window's. The doors that
     // decide the state call this before the travel
-    // starts. Collapsing always runs: a touch elsewhere
-    // shrinks it whenever it lands.
+    // starts, where already-expanded is a no-op and no
+    // layout pass stands between the tap and the travel.
     if (expanded && self.isWindowFrameTransitioning) return;
     if (self.lightsExpanded == expanded) return;
     // A state change under a resting finger owes the button
@@ -1345,24 +1406,37 @@
     // take theirs, and the nearest-button hit test routes taps
     // near the capsule to a button). Expanded by hand it stays
     // open until something else is touched or a button runs --
-    // the same standing an opening or a maximize leaves it in.
+    // the same standing an opening or a switch leaves it in.
+    if ([self lc_lightsSuppressedForLandscape]) return;
     [self raiseWindowForTouch];
     if (!self.lightsExpanded) {
         [self setLightsExpanded:YES animated:YES];
     }
 }
 
-/// The capsule always shows, in every orientation -- over a
-/// small or split window, and full screen below the clock,
-/// expanded as an opening or a maximize left it or shrunk to
-/// the small dots by a touch elsewhere, never hidden whole.
-/// The one standing exception is the stash below. The
-/// drag strip and the guest's top inset follow the window's
-/// state either way: both are there whenever the window is not
-/// full screen, so the app keeps the strip clear; full screen
-/// there is no strip and the capsule alone floats over the
-/// app's top-left, below the time.
+/// The capsule always shows in portrait -- over a small or
+/// split window, and full screen below the clock, expanded
+/// as an opening or a switch left it or shrunk to the small
+/// dots by a touch elsewhere, never hidden whole. Landscape
+/// stands it down whole (see lc_lightsSuppressedForLandscape):
+/// hidden, taking no touches, collapsed, so portrait gets it
+/// back closed and showing. The stash below is the other
+/// standing exception. The drag strip and the guest's top
+/// inset follow the window's state either way: both are
+/// there whenever the window is not full screen, so the app
+/// keeps the strip clear; full screen there is no strip and
+/// the capsule alone floats over the app's top-left, below
+/// the time.
 - (void)updateLightsVisibility {
+    BOOL suppressed = [self lc_lightsSuppressedForLandscape];
+    BOOL suppressionFlipped =
+        suppressed != self.lc_lightsLandscapeSuppressedApplied;
+    self.lc_lightsLandscapeSuppressedApplied = suppressed;
+    if (suppressionFlipped) {
+        LCNavLogF(@"[LCNav] lights landscape suppression=%@ maximized=%@ slot=%ld",
+                  suppressed ? @"on, capsule down" : @"off, capsule back",
+                  self.isMaximized ? @"yes" : @"no", (long)self.snapSlot);
+    }
     if (self.isStashed) {
         // Tucked into a side: the handle stands where the controls
         // would sit; they come back with the window. A
@@ -1403,6 +1477,24 @@
     // under the controls.
 
     if (!self.lightsView) return;
+    if (suppressed) {
+        // Down whole, in this pass: no press light carried
+        // into portrait, and the state collapsed before the
+        // glass hides it, so the return is the closed capsule
+        // standing showing. A flight hold's alpha is left
+        // where the hold put it; hidden says it either way.
+        [self clearTrafficLightPressHighlights];
+        [self setLightsExpanded:NO animated:NO];
+        if (!self.lightsView.hidden) self.lightsView.hidden = YES;
+        if (self.lightsView.userInteractionEnabled) {
+            self.lightsView.userInteractionEnabled = NO;
+        }
+        if (self.resizeHandle
+            && self.view.subviews.lastObject != self.resizeHandle) {
+            [self.view bringSubviewToFront:self.resizeHandle];
+        }
+        return;
+    }
     if (self.lightsView.hidden) self.lightsView.hidden = NO;
     [self lc_setLightsAlpha:1];
     if (!self.lightsView.userInteractionEnabled) {
@@ -1597,6 +1689,12 @@
     // the controls under the menu; it is simply swallowed, as
     // before.
     if (self.lightsMenuUp) return YES;
+    // Landscape: the capsule stands down whole, clock stretch
+    // included -- the band tap is not ours at all and forwards
+    // to the guest as scroll-to-top, as in a plain full-screen
+    // app. Nothing here may toggle or run a dot (the green
+    // switch above all) while landscape stands.
+    if ([self lc_lightsSuppressedForLandscape]) return NO;
     // Only a capsule standing under the clock owns the band:
     // full screen, or the first half of a split. For any
     // other window — floating, or the second half — the band

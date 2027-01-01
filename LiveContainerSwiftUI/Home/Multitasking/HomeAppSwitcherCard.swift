@@ -686,24 +686,24 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         iconView.image = icon
         iconView.backgroundColor = icon == nil ? UIColor.white.withAlphaComponent(0.22) : .clear
 
-        // A running guest's card is the live guest mirrored,
-        // first, over even the handed-in picture: that
-        // picture is a copy of the cover's standing still,
-        // and a copy of a remote scene's snapshot
-        // re-renders black -- handed in whole it was the
-        // app-edge door's black card, exactly as the copy
-        // read at the desktop door was that door's. The
-        // portal mirrors the same hosting view at the same
-        // bounds the copy was taken from, the video paused
-        // at the leaving decision, so the front card
-        // shrinking off the held geometry shows the same
-        // frame the hand was holding, live instead of
-        // copied; the entrance's geometry is the card's
-        // transform either way. Where the mirror cannot be
-        // stood, the handed-in picture stands as it always
-        // has, and where none was handed in the card goes
-        // looking below. Built-in and terminated cards
-        // never reach the portal: no live guest stands
+        // The handed-in picture stands first where one was
+        // handed in: only the front card gets one, a copy of
+        // the cover's own still at the geometry the hand
+        // paused on, and that still -- not a live mirror
+        // re-read a breath later, at whatever frame the guest
+        // has since reached or failed to -- is the picture
+        // the entrance shrinks from. A portal over it swapped
+        // the held frame for the mirror's first composited
+        // frame in the entrance's first breath: the front
+        // card flashing to a different (or not-yet-drawn)
+        // picture while it travelled. Every other running
+        // guest's card is the live guest mirrored: a copy of
+        // a remote scene's snapshot re-renders black, and the
+        // portal mirrors the hosting view at its own bounds,
+        // the video paused at the leaving decision. Where the
+        // mirror cannot be stood and none was handed in, the
+        // card goes looking below. Built-in and terminated
+        // cards never reach the portal: no live guest stands
         // behind them.
         //
         // The still road, where Settings asks for it or
@@ -724,7 +724,7 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         if picture != nil { pictureSource = "injected" }
         switch entry.kind {
         case .guest(_, let decorated):
-            if Self.wantsLivePicture,
+            if picture == nil, Self.wantsLivePicture,
                let sceneVC = decorated.appSceneVC,
                let source = sceneVC.contentView,
                let portal = Self.makeLivePicture(source: source) {

@@ -141,17 +141,6 @@ enum HomeAppSwitcher {
     /// glass at the pause haptic, before any card exists (see
     /// `prewarmWindow`). Nil at every other time.
     static var prewarmedWindow: HomeAppSwitcherWindow?
-    /// Cards prepared behind a standing cover, window still
-    /// hidden: the cover door's `present` stages them and
-    /// `quarantineCover` reveals them, so the quarantine --
-    /// cover hidden, still stood, dimming share registered
-    /// alongside the entrance -- is whole before anything
-    /// shows, and reveal, flush and entrance land in that
-    /// same transaction. Never a frame of cards over a
-    /// cover not yet quarantined, which showing first and
-    /// quarantining after the flush made possible.
-    static var stagedForQuarantine = false
-
     static var isShown: Bool { window != nil }
 
     /// Cards committed and standing, as opposed to a peek still
@@ -163,9 +152,12 @@ enum HomeAppSwitcher {
         window != nil && controller?.isPeeking != true
     }
 
-    /// The status bar, iOS's way: faded away where the cards
-    /// actually rise (present, commitPeek -- the release that
-    /// commits to them), gone for the whole of the cards, and faded
+    /// The status bar, iOS's way: faded away at the pause
+    /// itself (pauseArmedHaptic -- the hand has stopped on the
+    /// cards' door, and iOS dissolves the bar while it decides;
+    /// a pause taken back gives it back at cancelPrewarmedWindow),
+    /// claimed again where the cards rise for a door that never
+    /// paused, gone for the whole of the cards, and faded
     /// back on the clock of whichever exit takes them (the unified
     /// exit's 0.46, a card growing's 0.46, a peek retreating's
     /// 0.24). Not this window's view controller saying so: the
@@ -860,18 +852,19 @@ enum HomeAppSwitcher {
         // pause that re-armed after a disarm took that
         // window down. Nothing where one stands.
         prewarmWindow()
-        // No status-bar claim here, and no blur either (the
-        // driver's fireHold): the pause is still the hand
-        // deciding, and a hand that slides back in or lets go
-        // into a spring-back was given the bar's fade out and
-        // back (hidden over 0.42, shown over 0.24) and the
-        // ground's blur in and out for a gesture that ended
-        // where it started -- the flash on sliding in and back
-        // out. Both are claimed where the cards rise instead:
-        // present/commitPeek fade the bar, the entrance pins
-        // the blur, on the cards' own clock. The prewarmed
-        // window above is clear and touchless, so warming it
-        // here switches nothing anybody can see.
+        // The bar goes at the pause, on the entrance's clock:
+        // the hand has stopped well in, the picture it holds is
+        // already the cards' front card in all but name, and a
+        // status bar standing whole over that held picture until
+        // the release -- then fading across the entrance -- was
+        // the bar arriving a beat late to its own leaving. A
+        // pause taken back gives it back at the same doors the
+        // prewarmed window goes at (cancelPrewarmedWindow, no
+        // cards standing); a pause that commits asks again at
+        // present/commitPeek, which restarts no fade. No blur
+        // from here (the driver's fireHold): that one is the
+        // ground's, claimed where the cards rise.
+        setStatusBarHidden(true, duration: 0.42)
         let generator = UIImpactFeedbackGenerator(style: .light)
         generator.prepare()
         generator.impactOccurred(intensity: 0.4)
@@ -992,13 +985,13 @@ enum HomeAppSwitcher {
 
     static func cancelPeek() {
         // Only a peek still standing retreats, and only what
-        // the peek itself claimed goes back: the scrubbed
-        // blur, on the retreat's own clock. The peek never
-        // claimed the status bar (present(peek:) leaves it,
-        // commitPeek is the claim, dismiss its release), so
-        // answering for the bar here faded it back over a
-        // spring-back -- or under cards already committed,
-        // where this guard used to stand behind the ask.
+        // the peek itself claimed goes back here: the scrubbed
+        // blur, on the retreat's own clock. The bar the pause
+        // faded is the dismiss below's to give back, on the
+        // retreat's landing -- answering for it here too faded
+        // it back over the spring-back's first frames, or under
+        // cards already committed, where this guard used to
+        // stand behind the ask.
         guard let controller, controller.isPeeking else { return }
         HomeWallpaperLayer.setDesktopBlur(false, duration: 0.24)
         controller.retreatPeek { HomeAppSwitcher.dismiss(animated: false) }
@@ -1227,45 +1220,31 @@ enum HomeAppSwitcher {
         controller?.noteCoverTeardownStarting()
     }
 
-    /// The cards stand staged over a cover mid-dismissal,
-    /// not yet shown: everything the system put in the
-    /// transition container besides the desktop and our
-    /// blur -- the cover, its zoom clone or snapshot, the
-    /// dimming view -- is hidden and kept hidden until
-    /// the teardown is done (see the controller's
-    /// quarantine), and only then, in this same
-    /// transaction, are the cards revealed and their
-    /// entrance begun. Hiding the cover's own view alone
-    /// left the system's copy springing back under the
-    /// pinned blur: the pale ring spreading round the
-    /// front card, a second copy of the app, frame-proven
+    /// The cards are already up over a cover mid-dismissal
+    /// (present reveals them in the release's own breath,
+    /// never staged behind this): everything the system put
+    /// in the transition container besides the desktop and
+    /// our blur -- the cover, its zoom clone or snapshot,
+    /// the dimming view -- is hidden in this same
+    /// transaction and kept hidden until the teardown is
+    /// done (see the controller's quarantine, whose first
+    /// action hides the cover itself). Hiding the cover's
+    /// own view alone left the system's copy springing back
+    /// under the pinned blur: the pale ring spreading round
+    /// the front card, a second copy of the app, frame-proven
     /// 2026-12-20 (a light shell round the card from the
     /// release until the teardown frame, when it and the
-    /// dimming left together and the ground jumped).
-    /// A nil cover -- its view already gone -- still
-    /// reveals: staged cards are never left hidden for
-    /// want of a cover to quarantine. No cards standing
-    /// is the cross-page door, whose cover simply hides.
+    /// dimming left together and the ground jumped). No
+    /// cards standing is the cross-page door, whose cover
+    /// simply hides.
     static func quarantineCover(_ coverView: UIView?) {
-        LCNavLog("[LCTime] switcher quarantineCover cover=%@ staged=%@", coverView == nil ? "nil" : "yes", stagedForQuarantine ? "yes" : "no")
-        guard let controller else {
-            coverView?.isHidden = true
-            return
+        LCNavLog("[LCTime] switcher quarantineCover cover=%@", coverView == nil ? "nil" : "yes")
+        guard let coverView else { return }
+        if let controller {
+            controller.quarantine(coverView)
+        } else {
+            coverView.isHidden = true
         }
-        if let coverView { controller.quarantine(coverView) }
-        revealStagedCards()
-    }
-
-    /// The staged cards shown whole: status bar claimed,
-    /// window unhidden, first frame flushed, entrance
-    /// begun -- in the caller's transaction, which on
-    /// the cover door is the quarantine's own, so no
-    /// frame can land between the cover hiding and the
-    /// cards standing over where it was.
-    static func revealStagedCards() {
-        guard stagedForQuarantine else { return }
-        stagedForQuarantine = false
-        revealCards(peek: false)
     }
 
     static func revealCards(peek: Bool) {
@@ -1367,17 +1346,15 @@ enum HomeAppSwitcher {
         prewarmedWindow?.isHidden = true
         prewarmedWindow?.rootViewController = nil
         prewarmedWindow = nil
-        // Nothing else: the pause this window was warmed for
-        // claimed neither the bar nor the blur
-        // (pauseArmedHaptic), so taking it back answers for
-        // neither. The bar's claim belongs to present /
-        // commitPeek and its release to dismiss alone; a
-        // restore asked here was a residue of the pause
-        // claiming it, and wherever a claim really stood it
-        // faded the bar back over the spring-back that
-        // followed the disarm -- the flash on sliding in
-        // and back out. A refused commitPeek never claimed
-        // it either (its guard stands before the claim).
+        // The pause this window was warmed for faded the bar
+        // at its haptic (pauseArmedHaptic); a pause taken back
+        // or refused, no cards standing, gives it back on the
+        // blur's 0.24. Cards standing keep it gone -- this is
+        // also asked where a peek's window is the switcher's
+        // own, and that door's dismiss answers for itself.
+        // Asking for the bar that already stands restarts no
+        // fade, so a door that never paused pays nothing here.
+        if window == nil { setStatusBarHidden(false, duration: 0.24) }
     }
 
     /// `centredIndex` is where the stack comes to rest, counted
@@ -1445,20 +1422,19 @@ enum HomeAppSwitcher {
         window.isUserInteractionEnabled = !peek
         controller.view.frame = window.bounds
         controller.prepareEntrance()
-        if coverStanding {
-            // Staged, not shown: the caller's quarantine
-            // completes first and reveals in its own
-            // transaction (`quarantineCover`), the status
-            // bar claimed there on the entrance's clock --
-            // the pause claimed nothing while the hand was
-            // still deciding, so that is the one claim.
-            stagedForQuarantine = true
-        } else {
-            // A peek stands under a finger that may take
-            // it back, so the bar stays until it commits
-            // (`revealCards` claims it only off a peek).
-            revealCards(peek: peek)
-        }
+        // Shown now, cover standing or not: the cards reveal
+        // and their entrance begins in this same breath, and
+        // the caller's quarantine hides the cover under them
+        // in the transaction that follows. Staging them hidden
+        // until that quarantine whole had run left a beat of
+        // held picture with no cards moving in it -- the
+        // entrance starting a runloop (plus the quarantine's
+        // still, dimming and link work) after the finger let
+        // go. A peek stands under a finger that may take it
+        // back, so its bar claim waits for the commit
+        // (`revealCards` claims it only off a peek; the pause
+        // already faded it either way).
+        revealCards(peek: peek)
         // No haptic here: the pause already tapped once, in the hand.
         // Cards standing hand the screen back to auto-lock; a
         // peek does not (cardsStanding tells them apart), so
@@ -1489,7 +1465,6 @@ enum HomeAppSwitcher {
         }
         self.window = nil
         self.controller = nil
-        stagedForQuarantine = false
         // The cards are leaving from this breath: whatever
         // window stands visible under the exit (a card's app
         // already in hand, a small window beside the desktop)

@@ -447,10 +447,16 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// first frame.
 @property(nonatomic) NSMutableIndexSet *trafficPressFadeIndexes;
 /// Expanded controls or the small dots: expanded at every
-/// opening and on growing to full screen, shrunk to the dots
-/// by a touch elsewhere, expanded again by tapping them.
-/// No timer and no orientation stands over this state.
+/// opening and at every small<->maximized switch either way,
+/// shrunk to the dots by a touch elsewhere, expanded again
+/// by tapping them. No timer stands over this state;
+/// landscape stands the capsule down whole (below).
 @property(nonatomic) BOOL lightsExpanded;
+/// The landscape suppression as last applied by
+/// updateLightsVisibility (see lc_lightsSuppressedForLandscape):
+/// layout and trait passes compare against it so the flip --
+/// and only the flip -- re-applies visibility.
+@property(nonatomic) BOOL lc_lightsLandscapeSuppressedApplied;
 /// When the controls last expanded or shrank, so the several
 /// paths a single touch can take do not undo the transition it
 /// just caused.
@@ -463,8 +469,11 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 @property(nonatomic) NSArray<UIView *> *zoomHiddenSiblings;
 @property(nonatomic, weak) UIViewController *zoomStageParent;
 @property(nonatomic) BOOL zoomFinishPending;
-/// The open mount's standing-hold generation, released
-/// 0.5s after the finish (see lc_openFullScreen...).
+/// The open's standing-hold generation, taken at the open
+/// door and released 0.5s after its finish (or at once on a
+/// trip home): the guest's redraw across the entrance is
+/// never interrupted by a background diff.
+@property(nonatomic) NSUInteger lc_openHoldGeneration;
 @property(nonatomic) UIGestureRecognizer *topStripGesture;
 @property(nonatomic) NSInteger dragOriginSlot;
 @property(nonatomic) BOOL lightsMenuUp;
@@ -814,6 +823,7 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 - (UIEdgeInsets)updateMaximizedSafeAreaWithSettings:(UIMutableApplicationSceneSettings *)settings;
 - (void)updateMaximizedFrameWithSettings:(UIMutableApplicationSceneSettings *)settings;
 - (void)updateWindowedFrameWithSettings:(UIMutableApplicationSceneSettings *)settings;
+- (UIView *)pictureOfWindow;
 - (void)hideInDock;
 - (void)restoreFromDock;
 - (CGRect)lc_desktopIconRectInHost:(UIView *)hostView;
@@ -893,6 +903,11 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 - (NSUInteger)lc_takeStandingForegroundHold;
 - (void)lc_releaseStandingForegroundHold:(NSUInteger)generation
                               afterDelay:(NSTimeInterval)delay;
+- (void)lc_takeOpenForegroundHold;
+- (void)lc_releaseOpenForegroundHoldAfterDelay:(NSTimeInterval)delay;
+/// The landscape predicate every lights door asks;
+/// updateLightsVisibility is where it is applied.
+- (BOOL)lc_lightsSuppressedForLandscape;
 - (void)lc_openFullScreenWithZoomAnimated:(BOOL)animated;
 - (void)lc_adoptIntoZoomPresentation;
 - (void)lc_returnToStageFromZoom;

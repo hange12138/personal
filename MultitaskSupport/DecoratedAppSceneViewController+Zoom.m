@@ -335,6 +335,13 @@ static const void *LCGuestMinimizedSignalKey =
 }
 
 - (void)lc_openFullScreenWithZoomFromRect:(CGRect)rect {
+    // The open stands under a foreground hold from this
+    // door whole -- adoption, entrance, finish -- so no
+    // background diff interrupts the guest's redraw on the
+    // way in (the reload flash on reopen). The animated
+    // door below takes the next generation; an already-up
+    // cover releases this one after its re-adoption.
+    [self lc_takeOpenForegroundHold];
     BOOL unanimated = [self lc_consumeNextZoomOpenFlags];
     self.zoomIconRect = rect;
     self.pendingZoomOpen = NO;
@@ -369,7 +376,9 @@ static const void *LCGuestMinimizedSignalKey =
                 } else {
                     [self lc_reportOpenStandingOrFailed:@"zoom cover already up"];
                 }
+                [self lc_releaseOpenForegroundHoldAfterDelay:0.5];
             }
+            // Still presenting: the finish releases the hold.
             return;
         }
         // A picture that is in no window and presented by nobody is a
@@ -1883,6 +1892,16 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// a cancelled split picker), so those get the edge swipes too instead of a
 /// full screen with no way home but the dots.
 - (void)lc_openFullScreenWithZoomAnimated:(BOOL)animated {
+    // Under a foreground hold from the entry, whichever
+    // way this open ends -- zoom, plain or refused -- and
+    // released 0.5s after the finish or the plain showing:
+    // the guest redraws across the entrance, and a
+    // background diff landing in that redraw is the flash
+    // on reopen. The from-rect door's generation is
+    // superseded by this one; a maximize landing's live
+    // swap likewise supersedes its flight hold, extending
+    // the cover over the adoption and finish.
+    [self lc_takeOpenForegroundHold];
     // Every open door consumes the card tap's ask: a
     // bring that reached this door without the from-rect
     // one still spends its unanimated/card-gate flags
@@ -1914,7 +1933,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
                     self.zoomSnapshotVC ? @"zoom cover already up (animated door)"
                                         : @"not maximized, shown plain"];
             }
+            [self lc_releaseOpenForegroundHoldAfterDelay:0.5];
         }
+        // Still presenting: the finish releases the hold.
         return;
     }
     if (@available(iOS 18.0, *)) {
@@ -1923,6 +1944,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         self.view.hidden = NO;
         self.view.alpha = 1;
         [self lc_reportOpenStandingOrFailed:@"pre-iOS 18, shown plain"];
+        [self lc_releaseOpenForegroundHoldAfterDelay:0.5];
         return;
     }
     // The bottom swipe experiment's switch, read by its
@@ -1944,6 +1966,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             self.view.hidden = NO;
             self.view.alpha = 1;
             [self lc_reportOpenStandingOrFailed:@"Reduce Motion, shown plain"];
+            [self lc_releaseOpenForegroundHoldAfterDelay:0.5];
             return;
         }
         animated = NO;
@@ -1985,6 +2008,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             !window ? @"no window to stand in"
                     : (!sourceID.length ? @"no zoom source icon, shown plain"
                                         : @"another cover up, shown plain")];
+        [self lc_releaseOpenForegroundHoldAfterDelay:0.5];
         return;
     }
     if (!sourceID.length) {
@@ -2176,8 +2200,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // behind a hidden flag this door set.
         self.view.alpha = 0;
     }
-    // No standing hold on open: the hold mounts only on
-    // the swaps (down-swap, maximize/restore/snap).
+    // The open's standing hold, taken at the door, stands
+    // over this present, the adoption and the finish; the
+    // finish releases it (cleanup on a trip home sooner).
     LCNavLogF(@"[LCTime] coverPresent request animated=%@ liveSwap=%@ viewAlpha=%.2f lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", animated ? @"yes" : @"no", liveSwap ? @"yes" : @"no", self.view.alpha, self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
     if (![[LCZoomCoverState shared] presentController:vc sourceID:sourceID
                                              animated:animated
@@ -2189,6 +2214,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // Cleanup stood the window back on the stage plain; that
         // standing (or its absence) is the settled report.
         [self lc_reportOpenStandingOrFailed:@"zoom cover refused, shown plain"];
+        [self lc_releaseOpenForegroundHoldAfterDelay:0.5];
         LCNavLogF(@"[LCTime] coverPresent refused");
         return;
     }
@@ -2216,6 +2242,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             // signal, and it reports like every other ending.
             [strongSelf lc_reportOpenStandingOrFailed:
                 @"zoom presentation watchdog, shown plain"];
+            [strongSelf lc_releaseOpenForegroundHoldAfterDelay:0.5];
         }];
     });
 }
@@ -2260,6 +2287,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         [self lc_restoreSiblingsAfterZoom];
         self.view.alpha = 1;
         [self lc_reportOpenStandingOrFailed:@"zoom presentation gone at its finish"];
+        [self lc_releaseOpenForegroundHoldAfterDelay:0.5];
         return;
     }
     // The adoption, already landed when the cover reached a
@@ -2324,6 +2352,10 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     if (!self.lc_openSettledDeferredForDismissal) {
         [self lc_scheduleCoverLandingScanForCover:vc];
     }
+    // The entrance landed whole under the hold; it lifts
+    // half a second past the finish, over the sink and
+    // whatever diff the landing queued behind it.
+    [self lc_releaseOpenForegroundHoldAfterDelay:0.5];
 }
 
 - (void)lc_hideSiblingsForZoom {
@@ -2462,6 +2494,23 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     NSUInteger generation = LCSceneHoldForeground(self.appSceneVC.presenter.scene);
     LCNavLogF(@"[LCTime] hold take generation=%lu", (unsigned long)generation);
     return generation;
+}
+
+/// The open's own mount: one generation stored on the
+/// window, taken at the open door, released after the
+/// finish. A second open door over the first (from-rect
+/// into animated, a maximize landing's live swap over its
+/// own flight hold) takes the next generation and the
+/// stored word follows it, so the release that lands is
+/// always the standing one's.
+- (void)lc_takeOpenForegroundHold {
+    self.lc_openHoldGeneration = [self lc_takeStandingForegroundHold];
+}
+
+- (void)lc_releaseOpenForegroundHoldAfterDelay:(NSTimeInterval)delay {
+    NSUInteger generation = self.lc_openHoldGeneration;
+    self.lc_openHoldGeneration = 0;
+    [self lc_releaseStandingForegroundHold:generation afterDelay:delay];
 }
 
 - (void)lc_releaseStandingForegroundHold:(NSUInteger)generation
@@ -2836,6 +2885,12 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             // and the caller places the window at once.
             LCNavLogF(@"[LCTime] downSwap hostInWindow cleanupBegin");
             [self lc_cleanupZoomGoesHome:NO];
+            // Cleanup put the live window back on the stage; pin
+            // the standing hold over whatever that move queued,
+            // before the cover is asked to go -- the shield
+            // branch's order, this branch too, so neither swap
+            // lets a background diff stand into the placement.
+            [self lc_writeSceneForeground];
             LCNavLogF(@"[LCTime] downSwap hostInWindow cleanupEnd dismissBegin");
             vc.view.hidden = YES;
             [vc dismissZoomAnimated:NO completion:nil];
@@ -2845,15 +2900,17 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         }
         // A full-screen cover took the presenter — stage and all — out
         // of the window, so the stage only returns when SwiftUI takes
-        // the cover down. A fresh snapshot of the window as it
-        // stands this instant shields that gap (never the
-        // cached still, which may be a leaving's older frame
-        // without the capsule as it now stands). The live
-        // window is put back on the stage in this same turn,
-        // and the shield comes down the moment the stage is
-        // in the window again.
+        // the cover down. A picture of the window as it stands this
+        // instant shields that gap (never the cached still, which
+        // may be a leaving's older frame without the capsule as it
+        // now stands; pictureOfWindow, not a bare snapshot, so the
+        // shield carries the window's own corners and shadow -- a
+        // square-cornered shield over the rounded stage was its own
+        // flash at the edges). The live window is put back on the
+        // stage in this same turn, and the shield comes down the
+        // moment the stage is in the window again.
         UIView *shield = self.view.hidden
-            ? nil : [self.view snapshotViewAfterScreenUpdates:NO];
+            ? nil : [self pictureOfWindow];
         LCNavLogF(@"[LCTime] downSwap shieldUp shield=%@ viewHidden=%@", shield ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no");
         if (shield) {
             if (self.view.superview) {
@@ -2864,6 +2921,12 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         }
         LCNavLogF(@"[LCTime] downSwap shieldBranch cleanupBegin");
         [self lc_cleanupZoomGoesHome:NO];
+        // Pinned after cleanup, before the dismissal: cleanup's
+        // reparent is the move the hosting controller answers, and
+        // the dismissal is the next thing that can queue a diff
+        // behind it, so the standing hold is reasserted between
+        // the two, in this same turn.
+        [self lc_writeSceneForeground];
         LCNavLogF(@"[LCTime] downSwap shieldBranch cleanupEnd dismissBegin");
         [vc dismissZoomAnimated:NO completion:nil];
         LCNavLogF(@"[LCTime] downSwap shieldBranch dismissEnd settleBegin");
@@ -2957,6 +3020,18 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     if (self.zoomSnapshotVC) {
         LCNavLogF(@"[LCNav] zoom cleanup skipped: a newer cover owns the window");
         return;
+    }
+    // Going home ends the open's hold here, at once: a
+    // foreground hold standing over a window that has left
+    // would fight the true background it now stands in.
+    // Staying, the down-swap's own hold (taken before this
+    // cleanup, a newer generation) owns the scene, and the
+    // open generation is already superseded -- releasing
+    // it would be a no-op, so it is simply dropped.
+    if (goesHome) {
+        [self lc_releaseOpenForegroundHoldAfterDelay:0];
+    } else {
+        self.lc_openHoldGeneration = 0;
     }
     // The cover is down, whichever way the window lands (home, a
     // small window, a half, picture in picture): a host turned

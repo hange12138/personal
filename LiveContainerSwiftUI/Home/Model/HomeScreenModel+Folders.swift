@@ -18,6 +18,18 @@ extension HomeScreenModel {
         guard !isSearching, displayedLayout.folders[id] != nil else {
             return
         }
+        // Folder timing, for the icon flash on open: when the
+        // open began, how many of the first page's icon
+        // pictures already stand drawn, and (in the content
+        // view) when the view appeared, when every picture
+        // stood ready and when it closed. A flash with all
+        // pictures ready at the begin is the hand-over, not
+        // the drawing.
+        let ready = folderPageIconsReady(id)
+        LCNavLog("[LCTime] folder openBegin id=%@ items=%d reopen=%@ iconsReady=%d/%d",
+                 id, displayedLayout.folders[id]?.items.count ?? 0,
+                 openFolderID == id && !isFolderShown ? "yes" : "no",
+                 ready.ready, ready.total)
         isFolderLetOut = false
         // No picture of the desktop is taken: the folder blurs it
         // live where it stands (HomeFolderBackdrop), and the
@@ -58,6 +70,11 @@ extension HomeScreenModel {
             return
         }
         isFolderSettled = true
+        if let openFolderID {
+            let ready = folderPageIconsReady(openFolderID)
+            LCNavLog("[LCTime] folder settled id=%@ iconsReady=%d/%d",
+                     openFolderID, ready.ready, ready.total)
+        }
         if isEditing {
             jiggleRampStart = Date().timeIntervalSinceReferenceDate
         }
@@ -69,6 +86,7 @@ extension HomeScreenModel {
         guard let id = openFolderID, isFolderShown else {
             return
         }
+        LCNavLog("[LCTime] folder closeBegin id=%@", id)
         finishRenaming(id)
         isFolderSettled = false
         withAnimation(HomeDesign.folderZoom) {
@@ -79,6 +97,7 @@ extension HomeScreenModel {
                 return
             }
             openFolderID = nil
+            LCNavLog("[LCTime] folder closeDone id=%@", id)
         }
     }
 
@@ -113,6 +132,29 @@ extension HomeScreenModel {
             openFolder(id)
             isEditingFolderName = true
         }
+    }
+
+    /// How many of a folder's first page's app icons already
+    /// stand drawn (either version), of how many apps the
+    /// page holds: the folder timing log's ready count. A
+    /// picture not yet drawn shows the placeholder and
+    /// crossfades in when drawn (`HomeAppIconImage`), so a
+    /// short count at the open is a flash candidate of its
+    /// own, apart from the settle hand-over.
+    func folderPageIconsReady(_ id: String) -> (ready: Int, total: Int) {
+        let items = displayedLayout.folders[id]?.items.prefix(HomeFolder.iconsPerPage) ?? []
+        var ready = 0
+        var total = 0
+        for item in items {
+            guard case .app(let key) = item, let app = apps[key] else {
+                continue
+            }
+            total += 1
+            if app.homeScreenIcon(isDark: false) != nil {
+                ready += 1
+            }
+        }
+        return (ready, total)
     }
 
     /// Where the open folder's panel and icons go on this screen.
