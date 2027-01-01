@@ -645,8 +645,7 @@ enum LCAddOnDetailPresenter {
         /// list is scrolled -- the three readings a shifted
         /// replica separates on.
         func logGeometry(_ label: String, of controller: UIViewController?) {
-            guard let controller else { return }
-            let view = controller.view
+            guard let controller, let view = controller.view else { return }
             let scroll = Self.firstScrollView(in: view)
             LCNavLog("[LCTime] addOnDetail %@ frame=%.1f,%.1f %.1fx%.1f safeArea=%.1f,%.1f,%.1f,%.1f navBarHidden=%@ navBar=%.1f,%.1f %.1fx%.1f scrollOffset=%@ adjustedInsetTop=%@ content=%.1fx%.1f",
                      label,
