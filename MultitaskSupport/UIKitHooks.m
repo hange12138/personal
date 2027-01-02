@@ -1031,27 +1031,15 @@ static void LCSceneApplyHoldToObject(FBScene *scene, id object, NSString *via) {
     }
 }
 
-static void LCSceneLogDoorOnce(NSString *key, NSString *line) {
-    static NSMutableSet<NSString *> *logged;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ logged = [NSMutableSet set]; });
-    @synchronized(logged) {
-        if([logged containsObject:key]) return;
-        [logged addObject:key];
-    }
-    LCNavLogF(@"%@", line);
-}
-
 /// A private door's block, wrapped so the hold lands after its own
 /// work — in the block's real shape, read from its signature. A
 /// shape this does not cover (a scalar argument, no signature at
-/// all) passes through unwrapped and is logged once; the door's
+/// all) passes through unwrapped; the door's
 /// reassert on return is what covers it then.
 static id LCWrapSceneBlock(FBScene *scene, id block, NSString *via) {
     const char *signature = LCBlockSignature(block);
     NSArray<NSString *> *tokens = signature ? LCParseTypeEncoding(signature) : @[];
     if(tokens.count < 2) {
-        LCSceneLogDoorOnce([via stringByAppendingString:@"|nosig"],
         return block;
     }
     NSArray<NSString *> *arguments = [tokens subarrayWithRange:NSMakeRange(2, tokens.count - 2)];
@@ -1062,10 +1050,8 @@ static id LCWrapSceneBlock(FBScene *scene, id block, NSString *via) {
     BOOL returnsVoid = [tokens[0] isEqualToString:@"v"];
     BOOL returnsObject = [tokens[0] isEqualToString:@"@"] || [tokens[0] isEqualToString:@"@?"];
     if(!objectsOnly || arguments.count > 3 || (!returnsVoid && !returnsObject)) {
-        LCSceneLogDoorOnce([NSString stringWithFormat:@"%@|%s", via, signature],
         return block;
     }
-    LCSceneLogDoorOnce([NSString stringWithFormat:@"%@|%s", via, signature],
     __weak FBScene *weakScene = scene;
     id wrapper = nil;
     if(returnsVoid) {
