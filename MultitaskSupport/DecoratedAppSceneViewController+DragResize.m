@@ -5,6 +5,7 @@
 #pragma mark - App scene delegate
 
 - (void)appSceneVCAppDidExit:(AppSceneViewController*)vc {
+    LCOpLogF(@"app.close.processExit", @"maximized=%@ uuid=%@", self.isMaximized ? @"yes" : @"no", self.dataUUID);
     // A guest that dies landscape must not leave the desktop
     // landscape under a portrait lock.
     [self lc_restoreHostOrientationIfForced:@"guest exited"];
@@ -128,15 +129,11 @@
     UIWindowScene *scene = self.view.window.windowScene;
     if (!scene || UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) return;
     if (@available(iOS 16.0, *)) {
-        LCNavLogF(@"[LCNav] orientation request mask=%lu host=%ld reason=%@ bundleId=%@",
-                  (unsigned long)mask, (long)scene.interfaceOrientation, reason, self.appSceneVC.bundleId);
         UIWindowSceneGeometryPreferencesIOS *preferences =
             [[UIWindowSceneGeometryPreferencesIOS alloc] initWithInterfaceOrientations:mask];
         NSUInteger generation = ++self.lc_orientationRequestGeneration;
         __weak typeof(self) weakSelf = self;
         [scene requestGeometryUpdateWithPreferences:preferences errorHandler:^(NSError *error) {
-            LCNavLogF(@"[LCNav] orientation request refused mask=%lu reason=%@ error=%@",
-                      (unsigned long)mask, reason, error);
             // A newer request superseded this one: its own
             // outcome owns the flag, and this refusal must
             // not rewrite it under the newer ask.
@@ -159,10 +156,6 @@
     // sync), and this window reads it back from there.
     self.appSceneVC.lcGuestDesiredOrientation = orientation;
     if (changed) {
-        LCNavLogF(@"[LCNav] guest desired orientation=%ld maximized=%@ host=%ld source=%@ bundleId=%@",
-                  (long)orientation, self.isMaximized ? @"YES" : @"NO",
-                  (long)self.view.window.windowScene.interfaceOrientation,
-                  source, self.appSceneVC.bundleId);
     }
     if (!self.isMaximized || self.view.hidden) return;
     UIInterfaceOrientation host = self.view.window.windowScene.interfaceOrientation;
@@ -227,14 +220,10 @@
             [weakSelf lc_readGuestOrientationState];
         });
         if (status != NOTIFY_STATUS_OK) {
-            LCNavLogF(@"[LCNav] guest orientation listen failed status=%u uuid=%@",
-                      status, self.dataUUID);
             return;
         }
         self.guestOrientationNotifyToken = token;
         self.hasGuestOrientationNotifyToken = YES;
-        LCNavLogF(@"[LCNav] guest orientation listening uuid=%@ bundleId=%@",
-                  self.dataUUID, self.appSceneVC.bundleId);
     }
     [self lc_readGuestOrientationState];
 }
@@ -248,8 +237,6 @@
     BOOL first = !self.hasGuestOrientationState;
     self.hasGuestOrientationState = YES;
     if (first) {
-        LCNavLogF(@"[LCNav] guest orientation channel live mask=%llu uuid=%@",
-                  state >> 8, self.dataUUID);
     }
     // Read on every diff, noted on a change -- plus the one retry
     // that matters: landscape standing, full screen, host still
@@ -388,14 +375,6 @@
         if (UIInterfaceOrientationIsLandscape(hostOrientation)
             || UIInterfaceOrientationIsLandscape(baseSettings.interfaceOrientation)
             || self.appSceneVC.lcRotationTransitionInFlight) {
-            LCNavLogF(@"[LCNav] frame-sync diff guest=%ld host=%ld bounds=%@ settingsFrame=%@ maximized=%@ rotation=%@ bundleId=%@",
-                      (long)baseSettings.interfaceOrientation,
-                      (long)hostOrientation,
-                      NSStringFromCGSize(boundsSize),
-                      NSStringFromCGRect(settings.frame),
-                      self.isMaximized ? @"YES" : @"NO",
-                      self.appSceneVC.lcRotationTransitionInFlight ? @"YES" : @"NO",
-                      self.appSceneVC.bundleId);
         }
     }];
 }

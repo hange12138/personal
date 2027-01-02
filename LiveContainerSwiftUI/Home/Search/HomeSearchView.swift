@@ -239,8 +239,6 @@ struct HomeSearchView: View {
                               travel.height < -56,
                               -travel.height > abs(travel.width)
                         else { return }
-                        LCNavLog("[LCNav] search: empty-glass swipe up %.0fpt global; closing",
-                                 -travel.height)
                         model.closeSearch()
                     }
             )

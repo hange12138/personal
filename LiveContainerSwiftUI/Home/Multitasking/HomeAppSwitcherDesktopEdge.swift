@@ -511,8 +511,6 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                         // somehow standing keeps both).
                         HomeAppSwitcher.cancelPrewarmedWindow()
                     }
-                    LCNavLog("[LCNav] switcher desktop peek committed edge=%@ shown=%@",
-                             gesture.edgeName, shown ? "yes" : "no")
                 } else if peekUp {
                     peekUp = false
                     HomeAppSwitcher.cancelPeek()
@@ -522,9 +520,6 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                         HomeWallpaperLayer.setDesktopBlur(false, duration: 0.24)
                         HomeAppSwitcher.cancelPrewarmedWindow()
                     }
-                    LCNavLog("[LCNav] switcher desktop hold released edge=%@ shown=%@",
-                             gesture.edgeName,
-                             shown ? "yes" : "no")
                 } else {
                     // Armed once but no longer eligible, or nothing
                     // left to card: the pause ends whole here, its
@@ -620,7 +615,6 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                     if peekUp { peekUp = false; HomeAppSwitcher.cancelPeek() }
                     HomeWallpaperLayer.setDesktopBlur(false, duration: 0.24)
                     HomeAppSwitcher.cancelPrewarmedWindow()
-                    LCNavLog("[LCNav] switcher desktop hold disarmed")
                 }
                 return
             }
@@ -664,7 +658,6 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
                   !firedThisTouch else { return }
             firedThisTouch = true
             guard isEligible else {
-                LCNavLog("[LCNav] switcher desktop hold dropped: no longer eligible")
                 return
             }
             // The pause happened and there is nothing behind it:
@@ -672,7 +665,6 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
             // The desktop stays the desktop, and the hand finishes
             // what it was doing.
             guard HomeAppSwitcher.hasRunningCards else {
-                LCNavLog("[LCNav] switcher desktop hold: no cards, two taps")
                 HomeAppSwitcher.nothingBehindHaptic()
                 if let window = edgePan.view as? UIWindow {
                     HomeAppSwitcher.flashBlur(in: window)
@@ -702,8 +694,6 @@ struct HomeAppSwitcherDesktopEdge: UIViewRepresentable {
             // The blur is the scrub's, already travelled with
             // the finger to here; asking it whole at the
             // haptic snapped it.
-            LCNavLog("[LCNav] switcher desktop hold armed edge=%@",
-                     edgePan.edgeName)
         }
 
         func cancelDwell() {

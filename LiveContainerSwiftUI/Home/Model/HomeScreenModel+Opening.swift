@@ -20,8 +20,6 @@ extension HomeScreenModel {
     @discardableResult
     func open(_ item: HomeItem) -> Bool {
         guard !isSearching, drag == nil else {
-            LCNavLog("[LCNav] home open refused: searching=%@ dragging=%@",
-                     isSearching ? "yes" : "no", drag != nil ? "yes" : "no")
             return false
         }
         if case .folder(let id) = item {
@@ -35,7 +33,6 @@ extension HomeScreenModel {
         // the tap's breath, and the cover takes the status
         // bar as a desktop door's cover does.
         guard !isEditing else {
-            LCNavLog("[LCNav] home open refused: editing")
             return false
         }
         switch item {
@@ -53,7 +50,6 @@ extension HomeScreenModel {
             // a builder that was never registered -- opens
             // nothing rather than a screen with nobody in it.
             guard addOnPageIDs.contains(id), LCAddOnPages.page(id: id) != nil else {
-                LCNavLog("[LCNav] home open refused: add-on page %@ not standing", id)
                 return false
             }
             present(.addOn(id))
@@ -61,7 +57,6 @@ extension HomeScreenModel {
             return true
         case .app(let key):
             guard let app = apps[key] else {
-                LCNavLog("[LCNav] home open refused: no app for key")
                 return false
             }
             launch(app, from: item)
@@ -340,9 +335,6 @@ extension HomeScreenModel {
                          unanimated: Bool) -> Bool {
         guard presentedScreen == nil,
               LCZoomCoverState.shared.cover == nil else {
-            LCNavLog("[LCNav] built-in card open refused id=%@: a cover stands state=%@ guestCover=%@",
-                     screen.id, presentedScreen?.id ?? "nil",
-                     LCZoomCoverState.shared.cover != nil ? "yes" : "no")
             return false
         }
         HomeBuiltInCardSession.advancePresentationGeneration(id: screen.id)
@@ -367,7 +359,6 @@ extension HomeScreenModel {
                   presentedScreen?.id == screen.id,
                   !HomeAppSwitcher.builtInOnScreen.contains(screen.id)
             else { return }
-            LCNavLog("[LCNav] built-in card open id=%@ never appeared: rolling the state back", screen.id)
             presentedScreen = nil
             presentedScreenDidClose()
             HomeAppSwitcher.noteBuiltInOffScreen(

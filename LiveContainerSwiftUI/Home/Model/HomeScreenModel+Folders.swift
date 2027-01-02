@@ -26,10 +26,6 @@ extension HomeScreenModel {
         // pictures ready at the begin is the hand-over, not
         // the drawing.
         let ready = folderPageIconsReady(id)
-        LCNavLog("[LCTime] folder openBegin id=%@ items=%d reopen=%@ iconsReady=%d/%d",
-                 id, displayedLayout.folders[id]?.items.count ?? 0,
-                 openFolderID == id && !isFolderShown ? "yes" : "no",
-                 ready.ready, ready.total)
         isFolderLetOut = false
         // No picture of the desktop is taken: the folder blurs it
         // live where it stands (HomeFolderBackdrop), and the
@@ -72,8 +68,6 @@ extension HomeScreenModel {
         isFolderSettled = true
         if let openFolderID {
             let ready = folderPageIconsReady(openFolderID)
-            LCNavLog("[LCTime] folder settled id=%@ iconsReady=%d/%d",
-                     openFolderID, ready.ready, ready.total)
         }
         if isEditing {
             jiggleRampStart = Date().timeIntervalSinceReferenceDate
@@ -86,7 +80,6 @@ extension HomeScreenModel {
         guard let id = openFolderID, isFolderShown else {
             return
         }
-        LCNavLog("[LCTime] folder closeBegin id=%@", id)
         finishRenaming(id)
         isFolderSettled = false
         withAnimation(HomeDesign.folderZoom) {
@@ -97,7 +90,6 @@ extension HomeScreenModel {
                 return
             }
             openFolderID = nil
-            LCNavLog("[LCTime] folder closeDone id=%@", id)
         }
     }
 

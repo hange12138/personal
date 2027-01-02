@@ -356,7 +356,6 @@ enum HomeAppSwitcher {
         builtInOnScreen.insert(id)
         let waiters = builtInOpenWaiters.removeValue(forKey: id) ?? [:]
         if !waiters.isEmpty {
-            LCNavLog("[LCNav] built-in open settled signal: standing=yes id=%@ reason=%@", id, source)
         }
         for waiter in waiters.values { waiter(true, source) }
     }
@@ -379,7 +378,6 @@ enum HomeAppSwitcher {
         builtInOnScreen.remove(id)
         let waiters = builtInOpenWaiters.removeValue(forKey: id) ?? [:]
         if !waiters.isEmpty {
-            LCNavLog("[LCNav] built-in open settled signal: standing=NO id=%@ reason=%@", id, source)
         }
         for waiter in waiters.values {
             waiter(false, source)
@@ -428,8 +426,6 @@ enum HomeAppSwitcher {
         // pause inside it: either way it is the app in hand, so
         // it is the newest card until another app is opened.
         lastOpened[builtInKey(id)] = Date()
-        LCNavLog("[LCNav] switcher built-in noted: %@ picture=%@ builtIns=%d",
-                 id, (picture ?? previous?.picture) != nil ? "yes" : "no", builtIns.count)
     }
 
     /// Drops a built-in's card — its swipe up here, or its owner
@@ -509,12 +505,7 @@ enum HomeAppSwitcher {
         terminatedGuests.append(guest)
         while terminatedGuests.count > terminatedGuestLimit {
             let dropped = terminatedGuests.removeFirst()
-            LCNavLog("[LCNav] switcher terminated card dropped (registry full): uuid=%@ title=%@ kept=%d",
-                     dropped.uuid, dropped.title, terminatedGuests.count)
         }
-        LCNavLog("[LCNav] switcher terminated guest noted: uuid=%@ title=%@ picture=%@ tombstones=%d",
-                 guest.uuid, guest.title, guest.picture != nil ? "yes" : "no",
-                 terminatedGuests.count)
     }
 
     /// Drops a terminated guest's card -- its swipe up, or
@@ -531,8 +522,6 @@ enum HomeAppSwitcher {
     static func forgetTerminatedGuest(uuid: String) {
         guard terminatedGuests.contains(where: { $0.uuid == uuid }) else { return }
         terminatedGuests.removeAll { $0.uuid == uuid }
-        LCNavLog("[LCNav] switcher terminated guest forgotten: uuid=%@ tombstones=%d",
-                 uuid, terminatedGuests.count)
     }
 
     /// A container's data wiped under it: every picture of
@@ -568,12 +557,9 @@ enum HomeAppSwitcher {
     static func relaunchTerminatedGuest(uuid: String) {
         Task { @MainActor in
             guard let coordinator = AppLaunchCoordinator.current else {
-                LCNavLog("[LCNav] switcher terminated relaunch refused: uuid=%@ no launch coordinator standing", uuid)
                 return
             }
             let opened = await coordinator.open(containerFolderName: uuid)
-            LCNavLog("[LCNav] switcher terminated relaunch: uuid=%@ opened=%@",
-                     uuid, opened ? "yes" : "no")
             if opened {
                 HomeAppSwitcher.forgetTerminatedGuest(uuid: uuid)
             }
@@ -674,7 +660,6 @@ enum HomeAppSwitcher {
     static func enforceGuestCap(limit: Int, justOpened: String? = nil) {
         guard !isShown else {
             capDeferredWhileCards = .some(justOpened)
-            LCNavLog("[LCNav] guest cap deferred: cards standing")
             return
         }
         capDeferredWhileCards = nil
@@ -750,10 +735,6 @@ enum HomeAppSwitcher {
             noteTerminatedGuest(TerminatedGuest(
                 uuid: app.appUUID, title: app.appName, icon: icon,
                 picture: picture))
-            LCNavLog("[LCNav] guest cap terminated: uuid=%@ title=%@ reason=background-cap background=%d limit=%d cardKept=yes picture=%@ audioPlaying=no audioResumable=%@",
-                     app.appUUID, app.appName, backgroundCount, limit,
-                     picture != nil ? "yes" : "no",
-                     decorated.lc_guestAudioResumable() ? "yes" : "no")
             // The red dot's own close for the process:
             // SIGTERM, SIGKILL behind it, the dock entry
             // dropped by the exit report. The card is the
@@ -762,8 +743,6 @@ enum HomeAppSwitcher {
             backgroundCount -= 1
         }
         if backgroundCount > limit {
-            LCNavLog("[LCNav] guest cap unmet: background=%d limit=%d candidates=%d (the rest of the maximized class exempt: audio playing, just used)",
-                     backgroundCount, limit, candidates.count)
         }
     }
 
@@ -835,10 +814,6 @@ enum HomeAppSwitcher {
             tombstonePicturesDropped += 1
         }
         AppInfoProvider.shared.purgeCaches()
-        LCNavLog("[LCNav] memory warning purge: guests=%d keptPictures=%d dropped=%d tombstones=%d tombstonePicturesDropped=%d appInfoCaches=cleared",
-                 guests.count,
-                 min(guests.count, memoryWarningKeepPictures), dropped,
-                 terminatedGuests.count, tombstonePicturesDropped)
     }
 
     /// The pause read, said by the hand as lightly as the Taptic
@@ -858,7 +833,6 @@ enum HomeAppSwitcher {
         // arming is untouched: the release still asks present
         // and is refused as before.
         guard HomeAppSwitcherCard.backgroundEnabled else {
-            LCNavLog("[LCNav] switcher pause haptic skipped: background mode off")
             return
         }
         // Already warmed at the swipe's began where the
@@ -893,7 +867,6 @@ enum HomeAppSwitcher {
         // beside this call is the caller's own ask
         // (DesktopEdge), not this function's; untouched.
         guard HomeAppSwitcherCard.backgroundEnabled else {
-            LCNavLog("[LCNav] switcher nothing-behind haptic skipped: background mode off")
             return
         }
         let generator = UIImpactFeedbackGenerator(style: .light)
@@ -1030,8 +1003,6 @@ enum HomeAppSwitcher {
         let shown = present(entries: entries,
                             coverStanding: false, sourceRect: nil, peek: peek)
         if !peek {
-            LCNavLog("[LCNav] switcher desktop show: cards=%d centred=newest shown=%@",
-                     entries.count, shown ? "yes" : "no")
         }
         return shown
     }
@@ -1070,12 +1041,10 @@ enum HomeAppSwitcher {
     static func show(front: DecoratedAppSceneViewController, picture: UIView?,
                      sourceRect: CGRect? = nil, edge: LCEdgeSide? = nil) -> Bool {
         guard window == nil else {
-            LCNavLog("[LCNav] switcher refused: already up")
             return false
         }
         var entries = runningEntries()
         guard let index = entries.firstIndex(where: { $0.decorated === front }) else {
-            LCNavLog("[LCNav] switcher refused: front window has no card (%d running)", entries.count)
             return false
         }
         var entry = entries.remove(at: index)
@@ -1106,13 +1075,6 @@ enum HomeAppSwitcher {
         let shown = present(entries: entries,
                             coverStanding: true, sourceRect: sourceRect,
                             centredIndex: centred)
-        LCNavLog("[LCNav] switcher hold show: cards=%d centred=%d edge=%@ shown=%@ coverStanding=yes",
-                 entries.count, min(centred, entries.count - 1),
-                 // "none" said as itself, never as left: a nil edge
-                 // here is a door that lost it, and logging it as
-                 // the left edge hid exactly that loss.
-                 edge?.name ?? "none",
-                 shown ? "yes" : "no")
         return shown
     }
 
@@ -1134,7 +1096,6 @@ enum HomeAppSwitcher {
         guard window == nil else { return false }
         var entries = runningEntries()
         guard let index = entries.firstIndex(where: { $0.builtInID == id }) else {
-            LCNavLog("[LCNav] switcher refused: built-in %@ has no card (%d running)", id, entries.count)
             return false
         }
         let entry = entries.remove(at: index)
@@ -1145,13 +1106,6 @@ enum HomeAppSwitcher {
         let shown = present(entries: entries,
                             coverStanding: true, sourceRect: sourceRect,
                             centredIndex: centred)
-        LCNavLog("[LCNav] switcher built-in hold show: cards=%d centred=%d edge=%@ shown=%@ coverStanding=yes",
-                 entries.count, min(centred, entries.count - 1),
-                 // "none" said as itself, never as left: a nil edge
-                 // here is a door that lost it, and logging it as
-                 // the left edge hid exactly that loss.
-                 edge?.name ?? "none",
-                 shown ? "yes" : "no")
         return shown
     }
 
@@ -1260,7 +1214,6 @@ enum HomeAppSwitcher {
     /// cards standing is the cross-page door, whose cover
     /// simply hides.
     static func quarantineCover(_ coverView: UIView?) {
-        LCNavLog("[LCTime] switcher quarantineCover cover=%@", coverView == nil ? "nil" : "yes")
         guard let coverView else { return }
         if let controller {
             controller.quarantine(coverView)
@@ -1270,7 +1223,6 @@ enum HomeAppSwitcher {
     }
 
     static func revealCards(peek: Bool) {
-        LCNavLog("[LCTime] switcher revealCards peek=%@", peek ? "yes" : "no")
         guard let window, let controller else { return }
         if !peek { setStatusBarHidden(true, duration: 0.42) }
         window.isHidden = false
@@ -1295,7 +1247,6 @@ enum HomeAppSwitcher {
     /// while it stood runs now, in the order it was asked. A
     /// switcher already down makes this nothing.
     static func enableInteraction() {
-        LCNavLog("[LCTime] switcher enableInteraction teardownDone")
         // The cover gone and the root given back wherever the
         // system put it: the same blur layer back over it.
         controller?.endQuarantine()
@@ -1393,7 +1344,6 @@ enum HomeAppSwitcher {
         // their gestures fall back as refused cards
         // already do. Nothing is put up, nothing paused.
         guard HomeAppSwitcherCard.backgroundEnabled else {
-            LCNavLog("[LCNav] switcher refused: background mode off")
             return false
         }
         registerMemoryWarningObserverIfNeeded()
@@ -1523,9 +1473,7 @@ enum HomeAppSwitcher {
                                ? (UIAccessibility.isReduceMotionEnabled ? 0.18 : 0.46) : 0.25)
         }
         let teardown = {
-            LCNavLog("[LCTime] switcher teardown begin")
             controller.tearDown()
-            LCNavLog("[LCTime] switcher teardown end")
             window.isHidden = true
             window.rootViewController = nil
             then?()

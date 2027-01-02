@@ -123,14 +123,11 @@ enum AppsSectionIndexEdge {
         // the rim with and the driver keeps its ordinary shape.
         guard #available(iOS 26.0, *) else { return }
         showingCount += 1
-        LCNavLog("[LCNav] apps section index showing=%d; right rim %.0f, driver unpreventable, ordinary angle",
-                 showingCount, claimWidth)
     }
 
     static func disappeared() {
         guard #available(iOS 26.0, *) else { return }
         showingCount = max(0, showingCount - 1)
-        LCNavLog("[LCNav] apps section index showing=%d", showingCount)
     }
 
     /// The edge driver's recognizer name, so a device log and
@@ -245,11 +242,6 @@ enum AppsSectionIndexEdge {
         if let control = hitView as? UIControl, wasTracking {
             control.cancelTracking(with: event)
         }
-        LCNavLog("[LCNav] apps index swipe across: stopped %d chain recognizers (%@), hit=%@ wasTracking=%@",
-                 stopped.count,
-                 stopped.map { NSStringFromClass(type(of: $0)) }.joined(separator: ","),
-                 NSStringFromClass(type(of: hitView)),
-                 wasTracking ? "yes" : "no")
         return stopped
     }
 }

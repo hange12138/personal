@@ -140,24 +140,15 @@ final class SettingsNavigationStore {
         // clock guessed here.
         if newPath.count > path.count, isFrozen && isArriving {
             queuedPath = newPath
-            LCNavLog("[LCNav] settings push QUEUED at=+%.2fs frozen=yes: %@",
-                     HomeBuiltInScreenKeepAlive.secondsSinceArrivalStart(id: "settings"),
-                     newPath.map { String(describing: $0) }.joined(separator: " > "))
             revision += 1
             return
         }
         guard !isFrozen else {
-            LCNavLog("[LCNav] settings path write REFUSED while frozen: wanted=%@ kept=%@",
-                     newPath.isEmpty ? "root"
-                        : newPath.map { String(describing: $0) }.joined(separator: " > "),
-                     describedPath)
             revision += 1
             return
         }
         if newPath.count > path.count { lastPushAt = Date() }
         path = newPath
-        LCNavLog("[LCNav] settings path = %@ at=+%.2fs", describedPath,
-                 HomeBuiltInScreenKeepAlive.secondsSinceArrivalStart(id: "settings"))
         // Bounded diagnostic, once per screen birth: whether the
         // first page's slide is actually running 80ms after this
         // write (HomeBuiltInScreenKeepAlive.noteFirstPush).
@@ -182,8 +173,6 @@ final class SettingsNavigationStore {
         }
         queuedPath = [page]
         revision += 1
-        LCNavLog("[LCNav] settings page QUEUED from outside: %@",
-                 String(describing: page))
     }
 
     /// The cover started to leave (`viewWillDisappear`, before
@@ -196,8 +185,6 @@ final class SettingsNavigationStore {
         isFrozen = true
         isArriving = arriving
         if !arriving { queuedPath = nil }
-        LCNavLog("[LCNav] settings path frozen at %@ arriving=%@",
-                 describedPath, arriving ? "yes" : "no")
     }
 
     /// The cover has settled (the container's own answer:
@@ -213,11 +200,7 @@ final class SettingsNavigationStore {
         isArriving = false
         let queued = queuedPath
         queuedPath = nil
-        LCNavLog("[LCNav] settings path live again at %@ queued=%@",
-                 describedPath, queued != nil ? "yes" : "no")
         if let queued {
-            LCNavLog("[LCNav] settings queued push REPLAYED at=+%.2fs",
-                     HomeBuiltInScreenKeepAlive.secondsSinceArrivalStart(id: "settings"))
             setPath(queued)
         }
     }
@@ -229,7 +212,6 @@ final class SettingsNavigationStore {
         isArriving = false
         queuedPath = nil
         path = []
-        LCNavLog("[LCNav] settings path reset to root: card swiped away")
     }
 }
 

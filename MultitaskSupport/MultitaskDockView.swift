@@ -445,8 +445,6 @@ private final class DockRotationProbeViewController: UIViewController {
             ancestor = view.superview
         }
         if !hostInRoot {
-            LCNavLog("[LCNav] window-host: mounted in main window, scene windows levels=%@",
-                     window.windowScene?.windows.map { String(format: "%.0f", $0.windowLevel.rawValue) }.joined(separator: ",") ?? "?")
             rootView.addSubview(windowHostingView)
             lc_restoreSceneDelegates()
         }
@@ -798,6 +796,7 @@ private final class DockRotationProbeViewController: UIViewController {
             let quickBarEnabled = self.isQuickBarEnabled
             if self.appliedQuickBarEnabled != quickBarEnabled {
                 self.appliedQuickBarEnabled = quickBarEnabled
+                LCOpLog("quickBar.switch", "on=\(quickBarEnabled)")
                 if !quickBarEnabled {
                     // Down at once, edge swipes with it (hideDock's
                     // completion); the windows stay registered.
@@ -1101,7 +1100,6 @@ private final class DockRotationProbeViewController: UIViewController {
             // Said out loud: a grown card's handoff now fails on
             // this return alone, with no deadline retry behind
             // it, so the log must name why the open refused.
-            LCNavLog("[LCNav] bring refused uuid=%@: no window scene", uuid)
             return false
         }
 
@@ -1112,7 +1110,6 @@ private final class DockRotationProbeViewController: UIViewController {
         guard let window = windowScene.windows.first,
               let targetView = findMultitaskView(in: window, withUUID: uuid)
         else {
-            LCNavLog("[LCNav] bring refused uuid=%@: no window in the dock list", uuid)
             return false
         }
                 // The window may already be frontmost inside its host while
@@ -1127,7 +1124,6 @@ private final class DockRotationProbeViewController: UIViewController {
                     // signal no one owned), where false is the
                     // honest answer -- a fresh launch for an icon
                     // tap, cards restored for a grown card.
-                    LCNavLog("[LCNav] bring refused uuid=%@: view with no window controller", uuid)
                     return false
                 }
                 if let decorated, decorated.lc_isDead {
@@ -1140,7 +1136,6 @@ private final class DockRotationProbeViewController: UIViewController {
                     // delegate, so a late exit report cannot remove the
                     // fresh window's entry by the same uuid), then false:
                     // the caller launches it new.
-                    LCNavLog("[LCNav] bring refused uuid=%@: window dead", uuid)
                     unregisterKeepScreenAwakeObserver(appUUID: uuid)
                     apps.removeAll { $0.appUUID == uuid }
                     keepScreenAwakeDirty = true
@@ -1218,18 +1213,6 @@ private final class DockRotationProbeViewController: UIViewController {
                 let dockRestore = isQuickBarEnabled
                     && (targetView.isHidden || targetView.alpha < 0.1)
                 if fromDock || dockRestore {
-                    LCNavLog("[LCTime] dockTap bring hidden=%@ alpha=%.2f maximized=%@ quickBar=%@ dockRestore=%@ source=%@ uuid=%@",
-                             targetView.isHidden ? "yes" : "no",
-                             Double(targetView.alpha),
-                             decorated?.isMaximized == true ? "yes" : "no",
-                             isQuickBarEnabled ? "on" : "off",
-                             dockRestore ? "yes" : "no",
-                             sourceRect.map {
-                                 String(format: "%.0f,%.0f %.0fx%.0f",
-                                        $0.origin.x, $0.origin.y,
-                                        $0.size.width, $0.size.height)
-                             } ?? "nil",
-                             uuid)
                 }
                 if #available(iOS 18.0, *),
                    let decoratedVC = decorated,
@@ -1288,17 +1271,10 @@ private final class DockRotationProbeViewController: UIViewController {
         // as hidden here hid it mid-trip and restarted
         // the restore, flashing the desktop through.
         if decoratedVC?.lc_genieRestoring == true {
-            LCNavLog("[LCTime] dockAppear branch=genieRestoring uuid=%@",
-                     decoratedVC?.dataUUID ?? "?")
             bringViewToFront(view, in: window)
             return
         }
         let isHidden = view.isHidden || view.alpha < 0.1
-        LCNavLog("[LCTime] dockAppear branch=%@ hidden=%@ alpha=%.2f maximized=%@ uuid=%@",
-                 isHidden ? "restore" : "bounce",
-                 view.isHidden ? "yes" : "no", Double(view.alpha),
-                 decoratedVC?.isMaximized == true ? "yes" : "no",
-                 decoratedVC?.dataUUID ?? "?")
         let isMaximized = decoratedVC?.isMaximized ?? false
 
         // when a fullscreen multitask app is brought to front, optionally hide other windows
@@ -1520,32 +1496,33 @@ private final class DockRotationProbeViewController: UIViewController {
             // The green dot before a desktop name (HomeIconDots),
             // read on this same refresh — which already runs
             // whenever a window is added, minimized (hideInDock),
-            // brought back or removed, and now also whenever one
-            // changes mode (the isMaximized / snapSlot setters in
-            // DecoratedAppSceneViewController ask for it, since
-            // entering or leaving a split half otherwise refreshed
-            // nothing) — so the dots follow the windows with no
-            // polling of their own. Open in a small window, and
-            // only that, whatever its visibility: showing beside
-            // the desktop, minimized, still pouring out of its icon
-            // at alpha 0, in picture in picture — the dot stands
-            // from the open until the close. Not maximized (a
-            // full-screen app, on stage, home behind its icon or in
-            // the cards, gets none), in no split half, and alive.
-            // The mode is settled in the window's init before it is
-            // added here, so a small window's dot is already right
-            // on the refresh its arrival runs, and closing takes
-            // the window out of `apps` before this runs, so the dot
-            // goes with it.
-            let smallOpen = Set(self.apps.compactMap { app -> String? in
-                guard app.view != nil,
+            // brought back or removed, on every zoom cleanup
+            // through updateStatusBarFix, and whenever one
+            // changes mode — so the dots follow the windows
+            // with no polling of their own. Running and not
+            // on the glass as a full screen: a small window
+            // open beside the desktop or minimized, and
+            // (build #31) a maximized window minimized home
+            // behind its icon or into the bar, whose desktop
+            // icon otherwise said nothing about the guest
+            // still running behind it. A maximized window
+            // standing full screen gets none -- its icon is
+            // not on the glass to read. Alive only: the red
+            // dot's decision (lc_isDead) and a process exit
+            // both take the window out of this set, and
+            // closing removes it from `apps` before this
+            // runs, so the dot goes with the window.
+            let runningOpen = Set(self.apps.compactMap { app -> String? in
+                guard let view = app.view,
                       let decorated = app.decorated,
-                      !decorated.isMaximized, decorated.snapSlot == 0,
-                      !decorated.lc_isDead else { return nil }
+                      decorated.snapSlot == 0,
+                      !decorated.lc_isDead,
+                      !decorated.isMaximized || view.isHidden
+                else { return nil }
                 return app.appUUID
             })
             MainActor.assumeIsolated {
-                HomeIconDotStore.shared.noteSmallWindowsOpen(smallOpen)
+                HomeIconDotStore.shared.noteSmallWindowsOpen(runningOpen)
             }
             self.updateKeepScreenAwake()
         }
@@ -1803,8 +1780,6 @@ private final class DockRotationProbeViewController: UIViewController {
         guard status == NOTIFY_STATUS_OK else {
             record.guestKeepAwakeRequest = false
             if keepScreenAwakeRegistrationFailures.insert(appUUID).inserted {
-                LCNavLog("[LCNav] keep-awake: observer registration failed uuid=%@ status=%u, automatic reads no request",
-                         appUUID, status)
             }
             return
         }
@@ -2044,10 +2019,6 @@ private final class DockRotationProbeViewController: UIViewController {
             return
         }
         UIApplication.shared.isIdleTimerDisabled = target
-        LCNavLog("[LCNav] keep-awake: idleTimerDisabled=%@ contributors=%@",
-                 target ? "yes" : "no",
-                 contributors.isEmpty
-                    ? "none" : contributors.joined(separator: ", "))
     }
 
     // MARK: - Multitask Mode Check

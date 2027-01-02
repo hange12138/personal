@@ -292,8 +292,6 @@ static void LCSceneApplyHold(FBScene *scene, UIMutableApplicationSceneSettings *
         @synchronized(logged) {
             if(![logged containsObject:key]) {
                 [logged addObject:key];
-                LCNavLogF(@"[LCNav] scene hold silent: settings class=%@ via=%@ has no foreground accessors, sceneClass=%@",
-                          NSStringFromClass([settings class]), via, NSStringFromClass([scene class]));
             }
         }
         return;
@@ -316,8 +314,6 @@ static void LCSceneApplyHold(FBScene *scene, UIMutableApplicationSceneSettings *
         if(!state.holdForeground && !state.holdHasDeactivation && deactivation != 0) {
             state.holdDeactivationReasons = deactivation;
             state.holdHasDeactivation = YES;
-            LCNavLogF(@"[LCNav] scene hold adopted real deactivationReasons=%lu scene=%p via=%@",
-                  (unsigned long)deactivation, scene, via);
         }
         BOOL forceDeactivation = hasDeactivation && state.holdHasDeactivation
             && deactivation != state.holdDeactivationReasons;
@@ -326,18 +322,11 @@ static void LCSceneApplyHold(FBScene *scene, UIMutableApplicationSceneSettings *
             NSString *key = [NSString stringWithFormat:@"%lu|%@", (unsigned long)state.generation, via];
             if(![state.loggedSilentKeys containsObject:key]) {
                 [state.loggedSilentKeys addObject:key];
-                LCNavLogF(@"[LCNav] scene hold silent (already agrees) scene=%p sceneClass=%@ via=%@ foreground=%d deactivationReasons=%lu generation=%lu",
-                          scene, NSStringFromClass([scene class]), via, foreground,
-                          (unsigned long)deactivation, (unsigned long)state.generation);
             }
             return;
         }
         [settings setForeground:state.holdForeground];
         if(forceDeactivation) settings.deactivationReasons = state.holdDeactivationReasons;
-        LCNavLogF(@"[LCNav] scene hold forced scene=%p via=%@ foreground %d->%d deactivationReasons %lu->%lu",
-              scene, via, foreground, state.holdForeground,
-              (unsigned long)deactivation,
-              (unsigned long)(state.holdHasDeactivation ? state.holdDeactivationReasons : deactivation));
     }
 }
 
@@ -447,10 +436,6 @@ static void LCSceneReassertHold(FBScene *scene, NSString *via) {
         if(!state.holdActive || state.reasserting || state.generation != generation) return;
         state.reasserting = YES;
     }
-    LCNavLogF(@"[LCNav] scene hold reassert after %@ scene=%p sceneClass=%@ foreground %d->%d deactivationReasons %lu->%lu",
-              via, scene, NSStringFromClass([scene class]), foreground, holdForeground,
-              (unsigned long)currentDeactivation,
-              (unsigned long)(hasDeactivation ? deactivation : currentDeactivation));
     LCScenePushSettings(scene, holdForeground, hasDeactivation, deactivation);
     @synchronized(state) { state.reasserting = NO; }
 }
@@ -502,8 +487,6 @@ static void LCSceneScheduleHoldWatchdogCheck(FBScene *scene, NSUInteger generati
         }
         id settings = [scene settings];
         if(![settings respondsToSelector:@selector(isForeground)]) {
-            LCNavLogF(@"[LCNav] scene hold watchdog +%.1fs: settings class=%@ has no isForeground, sceneClass=%@",
-                      at, NSStringFromClass([settings class]), NSStringFromClass([scene class]));
             return;
         }
         BOOL foreground = [settings isForeground];
@@ -514,22 +497,12 @@ static void LCSceneScheduleHoldWatchdogCheck(FBScene *scene, NSUInteger generati
             || currentDeactivation == deactivation;
         BOOL agrees = foreground == holdForeground && deactivationAgrees;
         if(agrees) {
-            LCNavLogF(@"[LCNav] scene hold watchdog +%.1fs ok scene=%p foreground=%d deactivationReasons=%lu generation=%lu",
-                      at, scene, foreground, (unsigned long)currentDeactivation,
-                      (unsigned long)generation);
         } else {
-            LCNavLogF(@"[LCNav] scene hold watchdog +%.1fs MISMATCH scene=%p sceneClass=%@ foreground %d->%d deactivationReasons %lu->%lu generation=%lu; writing it back directly",
-                      at, scene, NSStringFromClass([scene class]), foreground, holdForeground,
-                      (unsigned long)currentDeactivation,
-                      (unsigned long)(hasDeactivation ? deactivation : currentDeactivation),
-                      (unsigned long)generation);
             LCScenePushSettings(scene, holdForeground, hasDeactivation, deactivation);
         }
         if(attempt < 3 || (!agrees && attempt < 18)) {
             LCSceneScheduleHoldWatchdogCheck(scene, generation, attempt + 1, at);
         } else if(!agrees) {
-            LCNavLogF(@"[LCNav] scene hold watchdog giving up after +%.1fs scene=%p generation=%lu: something below FBScene keeps rewriting it",
-                      at, scene, (unsigned long)generation);
         }
     });
 }
@@ -559,8 +532,6 @@ NSUInteger LCSceneHoldForeground(FBScene *scene) {
     // The hold stands before the push, so the push itself —
     // and anything the hosting controller answers it with — is
     // already under it.
-    LCNavLogF(@"[LCNav] scene foreground hold on scene=%p sceneClass=%@ generation=%lu",
-              scene, NSStringFromClass([scene class]), (unsigned long)generation);
     LCScenePushSettings(scene, YES, YES, 0);
     LCSceneScheduleHoldWatchdog(scene, generation);
     return generation;
@@ -580,7 +551,6 @@ NSUInteger LCSceneHoldDeactivated(FBScene *scene) {
     // until that fallback replaces it.
     if(!LCSceneBackgroundDeactivation(state, current, &deactivation, &source)
        || deactivation == 0) {
-        LCNavLogF(@"[LCNav] scene deactivated hold refused: no observed deactivationReasons (%@) scene=%p", source, scene);
         return 0;
     }
     NSUInteger generation;
@@ -599,8 +569,6 @@ NSUInteger LCSceneHoldDeactivated(FBScene *scene) {
         if(state.generation == 0) state.generation++;
         generation = state.generation;
     }
-    LCNavLogF(@"[LCNav] scene deactivated hold on scene=%p deactivationReasons=%lu (%@) generation=%lu",
-              scene, (unsigned long)deactivation, source, (unsigned long)generation);
     LCScenePushSettings(scene, YES, YES, deactivation);
     LCSceneScheduleHoldWatchdog(scene, generation);
     return generation;
@@ -656,8 +624,6 @@ static void LCSceneReassertBackgroundOnReturn(FBScene *scene, NSUInteger generat
     NSUInteger reasons = (hasDeactivation && deactivation != 0) ? deactivation : currentDeactivation;
     if(foreground) {
         // The local scene really was flipped: one direct diff home.
-        LCNavLogF(@"[LCNav] scene hold return +%.1fs scene=%p localForeground=1 deactivationReasons=%lu generation=%lu action=direct-background",
-                  at, scene, (unsigned long)currentDeactivation, (unsigned long)generation);
         LCScenePushSettings(scene, NO, hasDeactivation, deactivation);
         return;
     }
@@ -667,8 +633,6 @@ static void LCSceneReassertBackgroundOnReturn(FBScene *scene, NSUInteger generat
         // The held values are pushed (a no-op where they
         // already stand) and the log says plainly why no diff
         // was made.
-        LCNavLogF(@"[LCNav] scene hold return +%.1fs scene=%p localForeground=0 deactivationReasons=0 generation=%lu action=none-no-real-reasons",
-                  at, scene, (unsigned long)generation);
         LCScenePushSettings(scene, NO, hasDeactivation, deactivation);
         return;
     }
@@ -678,8 +642,6 @@ static void LCSceneReassertBackgroundOnReturn(FBScene *scene, NSUInteger generat
     // step (and the door-exit reassert from answering it); it
     // is cleared before the second, so the background write is
     // the hold's own.
-    LCNavLogF(@"[LCNav] scene hold return +%.1fs scene=%p localForeground=0 deactivationReasons=%lu generation=%lu action=two-step-inactive-background",
-              at, scene, (unsigned long)reasons, (unsigned long)generation);
     @synchronized(state) {
         if(!state.holdActive || state.holdForeground || state.generation != generation) return;
         state.bypassingHold = YES;
@@ -742,9 +704,6 @@ void LCSceneHoldBackground(FBScene *scene) {
         if(state.generation == 0) state.generation++;
         generation = state.generation;
     }
-    LCNavLogF(@"[LCNav] scene background hold on scene=%p sceneClass=%@ wasForeground=%d deactivationReasons=%lu (%@) generation=%lu",
-          scene, NSStringFromClass([scene class]), current ? [current isForeground] : -1,
-          (unsigned long)deactivation, source, (unsigned long)generation);
     LCScenePushSettings(scene, NO, hasDeactivation, deactivation);
     LCSceneRegisterBackgroundHeld(scene);
     LCSceneScheduleHoldWatchdog(scene, generation);
@@ -761,7 +720,6 @@ BOOL LCSceneReleaseForegroundHold(FBScene *scene, NSUInteger generation) {
         if(!state.holdActive || !state.holdForeground || state.generation != generation) return NO;
         state.holdActive = NO;
     }
-    LCNavLogF(@"[LCNav] scene foreground hold released scene=%p generation=%lu", scene, (unsigned long)generation);
     return YES;
 }
 
@@ -782,7 +740,6 @@ BOOL LCSceneClearHold(FBScene *scene) {
         owesActivation = state.suppressedActivation;
         state.suppressedActivation = NO;
     }
-    LCNavLogF(@"[LCNav] scene hold cleared scene=%p suppressedActivation=%d", scene, owesActivation);
     // The activation a background or deactivated hold
     // swallowed, repaid now that nothing stands over the
     // scene — through the hooked selector on purpose: with no
@@ -804,11 +761,8 @@ BOOL LCSceneClearHold(FBScene *scene) {
         Method method = class_getInstanceMethod([scene class], @selector(activate:));
         NSArray<NSString *> *tokens = method ? LCParseTypeEncoding(method_getTypeEncoding(method)) : @[];
         if([tokens isEqualToArray:@[@"v", @"@", @":", @"@?"]]) {
-            LCNavLogF(@"[LCNav] scene hold cleared: repaying suppressed activation through activate: scene=%p", scene);
             [scene activate:^(id settings, id context) {}];
         } else {
-            LCNavLogF(@"[LCNav] scene hold cleared: no activation door to repay through (activate: tokens=%@) scene=%p",
-                      tokens, scene);
         }
     }
     return YES;
@@ -1017,9 +971,6 @@ static BOOL LCSceneSuppressActivation(FBScene *scene, NSString *via) {
         if(state.holdForeground && !deactivated) return NO;
         state.suppressedActivation = YES;
     }
-    LCNavLogF(@"[LCNav] scene activation suppressed under %@ hold via=%@ scene=%p sceneClass=%@",
-              deactivated ? @"deactivated-pause" : @"background",
-              via, scene, NSStringFromClass([scene class]));
     return YES;
 }
 
@@ -1101,7 +1052,6 @@ static id LCWrapSceneBlock(FBScene *scene, id block, NSString *via) {
     NSArray<NSString *> *tokens = signature ? LCParseTypeEncoding(signature) : @[];
     if(tokens.count < 2) {
         LCSceneLogDoorOnce([via stringByAppendingString:@"|nosig"],
-            [NSString stringWithFormat:@"[LCNav] scene door %@ block has no signature; left unwrapped, reassert covers it", via]);
         return block;
     }
     NSArray<NSString *> *arguments = [tokens subarrayWithRange:NSMakeRange(2, tokens.count - 2)];
@@ -1113,11 +1063,9 @@ static id LCWrapSceneBlock(FBScene *scene, id block, NSString *via) {
     BOOL returnsObject = [tokens[0] isEqualToString:@"@"] || [tokens[0] isEqualToString:@"@?"];
     if(!objectsOnly || arguments.count > 3 || (!returnsVoid && !returnsObject)) {
         LCSceneLogDoorOnce([NSString stringWithFormat:@"%@|%s", via, signature],
-            [NSString stringWithFormat:@"[LCNav] scene door %@ block shape %s not wrapped; reassert covers it", via, signature]);
         return block;
     }
     LCSceneLogDoorOnce([NSString stringWithFormat:@"%@|%s", via, signature],
-        [NSString stringWithFormat:@"[LCNav] scene door %@ block %s wrapped under the hold", via, signature]);
     __weak FBScene *weakScene = scene;
     id wrapper = nil;
     if(returnsVoid) {
@@ -1355,8 +1303,6 @@ static void LCLogSceneMethodInventory(Class sceneClass) {
         free(methods);
     }
     [entries sortUsingSelector:@selector(compare:)];
-    LCNavLogF(@"[LCNav] FBScene methods update/activate/settings/parameter (%lu): %@",
-              (unsigned long)entries.count, [entries componentsJoinedByString:@" "]);
 }
 
 /// Swizzles only what this system really has, in the shape the
@@ -1371,8 +1317,6 @@ static void LCLogSceneMethodInventory(Class sceneClass) {
 static void LCSwizzleSceneMethodCore(Class sceneClass, SEL original, SEL hook, IMP implementation, NSUInteger argumentCount, BOOL verifyObjectShape) {
     Method method = class_getInstanceMethod(sceneClass, original);
     if(!method) {
-        LCNavLogF(@"[LCNav] FBScene has no %@ on this system; scene hold guards the remaining entry points",
-                  NSStringFromSelector(original));
         return;
     }
     if(class_getInstanceMethod(sceneClass, hook)) return;
@@ -1398,9 +1342,6 @@ static void LCSwizzleSceneMethodCore(Class sceneClass, SEL original, SEL hook, I
         shapeMatches = NO;
     }
     if(!shapeMatches) {
-        LCNavLogF(@"[LCNav] FBScene %@ encoding %s is not the void-and-%lu-objects shape the scene hold hook is written for; left unguarded",
-                  NSStringFromSelector(original), encoding ?: "(null)",
-                  (unsigned long)argumentCount);
         return;
     }
     // An inherited entry point is first copied onto this class, so
@@ -1410,23 +1351,17 @@ static void LCSwizzleSceneMethodCore(Class sceneClass, SEL original, SEL hook, I
         if(!class_addMethod(sceneClass, original,
                             method_getImplementation(method),
                             method_getTypeEncoding(method))) {
-            LCNavLogF(@"[LCNav] scene hold hook FAILED to copy %@ onto %@",
-                      NSStringFromSelector(original), NSStringFromClass(sceneClass));
             return;
         }
         method = class_getInstanceMethod(sceneClass, original);
         if(!method) return;
     }
     if(!class_addMethod(sceneClass, hook, implementation, method_getTypeEncoding(method))) {
-        LCNavLogF(@"[LCNav] scene hold hook FAILED to add %@ on %@",
-                  NSStringFromSelector(original), NSStringFromClass(sceneClass));
         return;
     }
     Method hookMethod = class_getInstanceMethod(sceneClass, hook);
     if(!hookMethod) return;
     method_exchangeImplementations(method, hookMethod);
-    LCNavLogF(@"[LCNav] scene hold hook installed %@ on %@",
-              NSStringFromSelector(original), NSStringFromClass(sceneClass));
 }
 
 static void LCSwizzleSceneMethod(Class sceneClass, SEL original, SEL hook, IMP implementation, NSUInteger argumentCount) {
@@ -1491,11 +1426,7 @@ static void LCInstallGenericSceneHooks(Class sceneClass) {
             [skipped addObject:[NSString stringWithFormat:@"%@(install-failed)", name]];
         }
     }
-    LCNavLogF(@"[LCNav] scene hold generic doors installed (%lu): %@",
-              (unsigned long)installed.count, [installed componentsJoinedByString:@" "]);
     if(skipped.count) {
-        LCNavLogF(@"[LCNav] scene hold door candidates skipped, absent or encoding not void-and-objects (%lu): %@",
-                  (unsigned long)skipped.count, [skipped componentsJoinedByString:@" "]);
     }
 }
 

@@ -847,6 +847,7 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// time beside the capture that made the clone.
 - (UIView * _Nullable)lc_standingPictureCopy;
 - (void)lc_minimizeWindowNow;
+- (void)lc_minimizeWindowWhenOnStage:(NSUInteger)attempt;
 - (void)showSplitPickerForOtherHalf;
 - (void)dismissSplitPicker;
 - (NSArray<UIMenuElement *> *)windowMenuElements;

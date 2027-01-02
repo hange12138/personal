@@ -43,7 +43,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
     /// one (see `LCBottomSwipeHome`); nil the standing way,
     /// and a nil strip claims nothing.
     weak var bottomStrip: LCEdgeSensorView?
-    var isTrackingEnabled = true
     /// Guest entrance only (see the mirror's `entranceInProgress`):
     /// a touch on the window's own edge counts too, since the strips
     /// are hidden with the live window inside the scaling cover.
@@ -278,20 +277,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
     /// Toggling the switch mid-swipe answers next swipe.
     var diagnosticEnabledThisTouch = false
 
-    /// A diagnostic line off the gesture's path: `LCNavLog`
-    /// formats and appends to a file synchronously, and the
-    /// release's decision lines ran inside `touchesEnded`,
-    /// before the ended/cancelled dispatch the landing
-    /// waits on -- a file write the picture paid for at
-    /// the exact frame it should start home. The line is
-    /// formatted here, where its numbers stand, and only
-    /// the write moves a runloop on, as began's already did.
-    func logAsync(_ format: String, _ args: CVarArg...) {
-        guard LCSharedUtils.diagnosticLogEnabled() else { return }
-        let line = String(format: format, arguments: args)
-        DispatchQueue.main.async { LCNavLog("%@", line) }
-    }
-
     /// One refused guest edge touch, named whole: every
     /// refusal below was silent, so a log could not
     /// separate "never reached the driver" from "reached
@@ -305,12 +290,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         let strip = touch.flatMap { stripEdge(for: $0) }
         guard strip != nil || x <= 34 || (width > 0 && x >= width - 34)
         else { return }
-        logAsync("[LCNav] driver refused reason=%@ entrance=%@ tracking=%@ pinchTargets=%@ strip=%@ x=%.0f hit=%@",
-                 reason, acceptsWindowEdges ? "yes" : "no",
-                 isTrackingEnabled ? "yes" : "no",
-                 pinchTargetsInstalled ? "installed" : "MISSING",
-                 strip?.name ?? "none", x,
-                 touch?.view.map { NSStringFromClass(type(of: $0)) } ?? "none")
+        LCOpLog("edge.refused", "reason=\(reason) entrance=\(acceptsWindowEdges) pinchTargets=\(pinchTargetsInstalled) strip=\(strip?.name ?? "none") x=\(Int(x)) hit=\(touch?.view.map { NSStringFromClass(type(of: $0)) } ?? "none")")
     }
 
     /// The last getter conversion, whole: the system reads
@@ -445,9 +425,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             let getters = pendingGetters.map {
                 "\($0.kind)[view=\($0.view) \(symbol($0.near)) <- \(symbol($0.far))]"
             }.joined(separator: " ")
-            LCNavLog("[LCNav] %@ drive %@: %@ || getters: %@", owner, label,
-                     frames.map(\.line).joined(separator: " | "),
-                     getters.isEmpty ? "none" : getters)
+            LCOpLog("edge.drive", "\(owner) \(label) frames=\(frames.map(\.line).joined(separator: " | ")) getters=\(getters)")
         }
     }
     /// View whose flipped coordinate space the native zoom interaction reads
@@ -531,9 +509,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
 
     func logSectionIndexRefusal(_ how: String) {
         guard startOverSectionIndex, !hasBegun else { return }
-        LCNavLog("[LCNav] apps index right edge REFUSED how=%@ startX=%.0f moves=%d maxInboard=%.0f dyAtMax=%.0f state=%d",
-                 how, startPoint.x, indexDiagMoves,
-                 indexDiagMaxInboard, indexDiagDyAtMax, state.rawValue)
     }
     var samples: [(time: TimeInterval, point: CGPoint)] = []
     /// The fitted translation actually shown, sampled beside
@@ -919,16 +894,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             // dismissal -- entrance window edges included.
             // The strips already claim nothing; this is
             // the backstop for a switch flipped mid-cover.
-            LCNavLog("[LCNav] driver refused guest edge: quick bar on")
             for touch in touches { ignore(touch, for: event) }
-            return
-        }
-        guard isTrackingEnabled else {
-            // The entrance is still running. The strip has claimed the
-            // touch, so nothing else gets it either; it simply does not
-            // become a dismissal the system is still growing.
-            logTouchRefused("trackingDisabled", touch: touches.first)
-            if claimsOnlyStrips { for touch in touches { ignore(touch, for: event) } }
             return
         }
         if pendingTouch != nil {
@@ -1087,9 +1053,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             } else if point.x <= edgeWidth || entranceEdge == .left {
                 if logicalPushBlocksLeftEdge {
                     if LCSharedUtils.diagnosticLogEnabled() {
-                        LCNavLog("[LCNav] driver left edge refused label=%@ x=%.0f: logical push standing (queued or pushed), mirror depth=%d",
-                                 diagnosticLabel, point.x,
-                                 HomeNativeZoomMirror.navigationDepth(in: window))
                     }
                     return false
                 }
@@ -1135,8 +1098,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                     // nothing is installed or modified here. The
                     // chain line says who was already driving.
                     if LCSharedUtils.diagnosticLogEnabled() {
-                        LCNavLog("[LCNav] apps index touch-down chain: %@",
-                                 AppsSectionIndexEdge.describedChain(over: hitView))
                     }
                 }
             } else {
@@ -1196,12 +1157,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         // off (the standing state) this line and the
         // began line below still paid a format and a
         // dispatch on every edge swipe's first frames.
-        logAsync("[LCNav] driver touchesBegan edge=%@ guest=%@ entrance=%@ x=%.0f pinchTargets=%@ index=%@ hit=%@",
-              startEdge?.name ?? "none", claimsOnlyStrips ? "yes" : "no",
-              acceptsWindowEdges ? "yes" : "no",
-              point.x, pinchTargetsInstalled ? "installed" : "MISSING",
-              startOverSectionIndex ? "yes" : "no",
-              touch.view.map { NSStringFromClass(type(of: $0)) } ?? "none")
         trackedTouch = touch
         pendingTouch = nil
         pendingEdge = nil
@@ -1578,8 +1533,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             // edge and guest are untouched -- theirs is the
             // home/multitask edge at every level.
             if edge == .left, logicalPushBlocksLeftEdge {
-                LCNavLog("[LCNav] driver left claim abandoned label=%@: logical push stood up under the touch",
-                         diagnosticLabel)
                 abandonBeforeDriving()
                 return .abandoned
             }
@@ -1702,10 +1655,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             if holdEnabled {
                 HomeAppSwitcher.prewarmWindow()
             }
-            logAsync("[LCNav] driver began edge=%@ pinchTargets=%@ state=%d scale=%.3f gen=%d",
-                  edge.name,
-                  pinchTargetsInstalled ? "installed" : "MISSING",
-                  state.rawValue, currentScale, touchGeneration)
             // A new swipe invalidates the last one's held
             // geometry at its first frame, in the owner too: the
             // rect noted under a previous pause stood until some
@@ -1758,8 +1707,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                 // still standing somewhere, possible (0) a
                 // requirement still holding — never again a
                 // driver silently `hasBegun` over a dead state.
-                LCNavLog("[LCNav] apps index driver state after began=%d moves=%d maxInboard=%.0f",
-                         state.rawValue, indexDiagMoves, indexDiagMaxInboard)
             }
         }
         // Numbers only, no hierarchy conversions: converting the
@@ -1950,8 +1897,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                     // stands, un-re-asked (see the disarm in
                     // EdgePinchDismissDriver+Hold).
                     HomeAppSwitcher.cancelPrewarmedWindow()
-                    LCNavLog("[LCNav] %@ hold cancelled at release: back on the rim travel=%.0f",
-                             diagnosticLabel, travel)
                 } else if reading == .opening {
                     // Pulled back from the pause and let go
                     // travelling back: the ordinary release
@@ -2150,9 +2095,6 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                     // close below, mathematics untouched.
                     crossPageTook = onCrossPageClose?(heldRect()) == true
                     if crossPageTook {
-                        logAsync("[LCNav] %@ release edge=%@ travel=%.0f scale=%.3f decision=cross-page-shrink-fade",
-                                 diagnosticLabel, edge.name,
-                                 travel, currentScale)
                     } else {
                         // The final geometry stands until the
                         // next claimed touch, as a spring-back's
@@ -2191,16 +2133,11 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                             currentTranslationVelocity.y = -max(
                                 -currentTranslationVelocity.y, forcedSpeed)
                         }
-                        logAsync("[LCNav] %@ release edge=%@ travel=%.0f scale=%.3f v=%.2f tv=(%.0f,%.0f) decision=close-now",
-                                 diagnosticLabel, edge.name,
-                                 travel, currentScale, currentVelocity,
-                                 currentTranslationVelocity.x, currentTranslationVelocity.y)
+                        LCOpLog("edge.decision", "close-now edge=\(edge.name) travel=\(Int(travel)) label=\(diagnosticLabel)")
                     }
                 } else {
                     outcome = .springBack
-                    logAsync("[LCNav] %@ release edge=%@ travel=%.0f scale=%.3f v=%.2f decision=spring-back",
-                             diagnosticLabel, edge.name,
-                             travel, currentScale, currentVelocity)
+                    LCOpLog("edge.decision", "spring-back edge=\(edge.name) travel=\(Int(travel)) label=\(diagnosticLabel)")
                 }
             } else {
                 reportedPoint = latestPoint
@@ -2464,13 +2401,9 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         // Last, with the driver already whole for whatever the
         // owner does next: the orphan's outcome, exactly once.
         if orphanedBegun {
-            LCNavLog("[LCNav] %@ reset settled an unreported gesture gen=%d; spring-back reported",
-                     diagnosticLabel, generation)
             HomeAppSwitcher.cancelPrewarmedWindow()
             onEnded?(.springBack, 0)
         } else if orphanedIntent {
-            LCNavLog("[LCNav] %@ reset settled an unreported intent gen=%d; touch abandoned",
-                     diagnosticLabel, generation)
             HomeAppSwitcher.cancelPrewarmedWindow()
             onTouchAbandoned?()
         }

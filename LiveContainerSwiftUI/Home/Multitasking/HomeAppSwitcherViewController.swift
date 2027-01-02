@@ -599,11 +599,7 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
               let root = desktopRoot, let window = desktopWindow,
               window.bounds.width > 8 else {
             if !shrinkRefusalLogged { shrinkRefusalLogged = true
-            LCNavLog("[LCNav] shrink-arm refused: teardown=%@ held=%@ root=%@ window=%@",
-                     coverTeardownStarted ? "yes" : "no",
-                     desktopShrinkHeld ? "yes" : "no",
-                     desktopRoot != nil ? "yes" : "MISSING",
-                     desktopWindow != nil ? "yes" : "MISSING") }
+ }
             return
         }
         // What stood on the glass first: the presentation
@@ -643,10 +639,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         root.transform = transform
         desktopShrinkHeld = true
         shrinkGuardFrames = 0
-        LCNavLog("[LCNav] shrink-arm: scale=%.3f source=%@ rootInWindow=%@ coverInWindow=%@",
-                 transform.a, source,
-                 root.window != nil ? "yes" : "no",
-                 quarantineCover?.window != nil ? "yes" : "no")
     }
 
     /// The armed shrink, put back if the teardown reset it;
@@ -659,7 +651,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         root.transform = transform
         if !shrinkReassertLogged {
             shrinkReassertLogged = true
-            LCNavLog("[LCNav] shrink-arm: root was reset by the teardown, armed transform reasserted")
         }
     }
 
@@ -698,8 +689,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         desktopShrinkReleasing = true
         desktopStill = nil; desktopStillRoot = nil; desktopStillWallpaper = nil; desktopStillTransform = nil; desktopStillBakedShrink = nil
         desktopRoot?.transform = start
-        LCNavLog("[LCNav] desktop-return: animator from scale=%.3f over %.2fs still=%@",
-                 start.a, duration, still != nil ? "yes" : "no")
         HomeDesktopReturn.run(root: desktopRoot, still: still,
                               stillRoot: stillRoot, from: start,
                               duration: duration) { [weak self] in
@@ -713,7 +702,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         guard let still = desktopStill, let window = desktopWindow else { return }
         still.isHidden = false
         if HomeWallpaperLayer.reassertStillUnderDesktopBlur(still, in: window) {
-            LCNavLog("[LCNav] desktop-still: restood under the blur, above the root")
         }
     }
 
@@ -751,9 +739,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
               let root = desktopRoot, let window = desktopWindow,
               root.bounds.width > 8, window.bounds.width > 8 else {
             if desktopStill == nil {
-                LCNavLog("[LCNav] desktop-still refused: root=%@ window=%@",
-                         desktopRoot != nil ? "yes" : "MISSING",
-                         desktopWindow != nil ? "yes" : "MISSING")
             }
             return
         }
@@ -795,7 +780,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         guard let made = HomeWallpaperLayer.makeDesktopStill(
                   root: root, rootTransform: transform, in: window)
         else {
-            LCNavLog("[LCNav] desktop-still refused: no snapshot of the root")
             return
         }
         // Opaque whole (wallpaper and shrunk root on black,
@@ -804,7 +788,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         // showed straight through its clear parts -- a shield
         // with the flash still in it.
         guard HomeWallpaperLayer.standStillUnderDesktopBlur(made.still, in: window) else {
-            LCNavLog("[LCNav] desktop-still refused: blur not in the main window")
             return
         }
         desktopStill = made.still
@@ -816,9 +799,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         desktopStillBakedShrink = cards.first?.builtInID != nil
             ? Self.bakedBuiltInDesktopShrink : Self.bakedGuestDesktopShrink
         if sourceIconHidden { fadeSourceIconIntoStill(wrapper: made.root, in: window) }
-        LCNavLog("[LCNav] desktop-still: opaque, stood under the live blur at scale=%.3f baked=%.3f source=%@ teardown=%@",
-                 transform.a, desktopStillBakedShrink ?? Self.bakedGuestDesktopShrink,
-                 source, coverTeardownStarted ? "yes" : "release")
     }
 
     /// Who a card is, as a desktop item id: a built-in's id
@@ -881,15 +861,12 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// the still.
     func fadeSourceIconIntoStill(wrapper: UIView, in window: UIWindow) {
         guard let card = cards.first, let image = card.headerIcon else {
-            LCNavLog("[LCNav] still-icon: no front card icon, slot left empty")
             return
         }
         let id = desktopItemID(for: card)
         guard let id, let frame = HomeAppSwitcher.desktopIconFrame?(id),
               frame.width > 8, frame.height > 8,
               window.bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) else {
-            LCNavLog("[LCNav] still-icon: no sworn place for %@, slot left empty",
-                     id ?? "unknown")
             return
         }
         let shrink = desktopStillBakedShrink
@@ -913,10 +890,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         icon.isUserInteractionEnabled = false
         icon.alpha = 0
         wrapper.addSubview(icon)
-        LCNavLog("[LCNav] still-icon: %@ fading in at %.0f,%.0f %.0fx%.0f (live %.0f,%.0f %.0fx%.0f) under the blur",
-                 id, icon.frame.origin.x, icon.frame.origin.y,
-                 icon.frame.width, icon.frame.height,
-                 frame.origin.x, frame.origin.y, frame.width, frame.height)
         UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.35,
                        delay: 0, options: [.curveEaseOut]) {
             icon.alpha = 1
@@ -1055,7 +1028,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         // records a view once, so the cover is never recorded
         // as already hidden by its own first hide.
         quarantineHide(coverView, isCoverBranch: true)
-        LCNavLog("[LCTime] switcher quarantine hideBegin")
         guard isViewLoaded, let window = coverView.window,
               let root = window.rootViewController?.view else {
             return
@@ -1130,8 +1102,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         guard let container = ancestors(of: coverView).first(where: { c in
             rootChain.contains(where: { $0 === c })
         }) else {
-            LCNavLog("[LCNav] switcher quarantine: no shared container (rootInWindow=%@); shrink guard link only",
-                     root.window != nil ? "yes" : "no")
             // No container pass to hide it: the cover
             // branch hides by name, recorded as above.
             quarantineHide(coverView, isCoverBranch: true)
@@ -1154,11 +1124,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             hiddenDimming = (WeakView(foundDimming.view), foundDimming.view.isHidden)
             foundDimming.view.isHidden = true
         }
-        LCNavLog("[LCNav] switcher quarantine: container=%@ hid=%d sibling=%@ views=%@",
-                 NSStringFromClass(type(of: container)), quarantined.count,
-                 hidSibling ? "yes" : "no",
-                 quarantined.compactMap { $0.view.view.map { NSStringFromClass(type(of: $0)) } }
-                     .joined(separator: ","))
         // The share where a dimming was found and taken away,
         // at its measured alpha, or over the opaque still at
         // the frame-measured fallback (`standDimmingShare`).
@@ -1194,8 +1159,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     func standDimmingShare(captured: CGFloat?, hidSibling: Bool) {
         guard dimmingShare == nil else { return }
         guard let alpha = captured ?? (desktopStill != nil ? CGFloat(0.18) : nil) else {
-            LCNavLog("[LCNav] switcher dimming: captured=none still=no hidSibling=%@; no share",
-                     hidSibling ? "yes" : "no")
             return
         }
         let share = UIView(frame: view.bounds)
@@ -1205,9 +1168,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         share.isUserInteractionEnabled = false
         view.insertSubview(share, belowSubview: stackView)
         dimmingShare = share
-        LCNavLog("[LCNav] switcher dimming: share=%.3f source=%@ still=%@ hidSibling=%@ fade=0.70 easeInOut",
-                 share.alpha, captured != nil ? "measured-view" : "frame-measured",
-                 desktopStill != nil ? "yes" : "no", hidSibling ? "yes" : "no")
         UIView.animate(withDuration: 0.70, delay: 0,
                        options: [.curveEaseInOut, .allowUserInteraction]) {
             share.alpha = 0
@@ -1238,7 +1198,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             still.isHidden = false
             if !desktopStillReassertLogged {
                 desktopStillReassertLogged = true
-                LCNavLog("[LCNav] desktop-still: displaced or hidden, put back under the live blur")
             }
         }
         // Stage waiters first, whatever else this link
@@ -1315,8 +1274,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             if shrinkGuardFrames >= 4, stageWaiters.isEmpty {
                 quarantineLink?.invalidate()
                 quarantineLink = nil
-                LCNavLog("[LCNav] shrink-arm: cover gone, guard link stopped, held=%@",
-                         desktopShrinkHeld ? "yes" : "no")
             }
         }
     }
@@ -1386,7 +1343,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// the cards, and is given back only when the switcher
     /// itself is torn down (`tearDown`).
     func endQuarantine() {
-        LCNavLog("[LCTime] switcher quarantine end quarantined=%d", quarantined.count)
         quarantineEnded = true
         guard coverTeardownStarted else {
             quarantineLink?.invalidate(); quarantineLink = nil
@@ -1407,7 +1363,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             if !stageWaiters.isEmpty { noteStageReady() }
             if quarantineLink == nil { return }
         } else {
-            LCNavLog("[LCNav] shrink-arm: teardown reported with cover still in window; guard link kept")
             startQuarantineLink()
         }
     }
@@ -1561,8 +1516,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         // cover leaves -- and bounds the wait if it never
         // does. Never queued behind a link already dead.
         startQuarantineLink()
-        LCNavLog("[LCNav] switcher stage-wait: %@ queued behind cover teardown (%.2fs in, %d waiting)",
-                 label, Date().timeIntervalSince(raisedAt), stageWaiters.count)
     }
 
     /// A committed hand with no growth to show — the ground
@@ -1596,7 +1549,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         // quarantined cover is out of every window; the
         // quarantine tick says so the frame it leaves.
         if coverStillStanding, quarantineCover?.window != nil {
-            LCNavLog("[LCNav] switcher stage-ready held: old cover still in window")
             startQuarantineLink()
             return
         }
@@ -1605,9 +1557,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         let waiting = stageWaiters
         stageWaiters = []
         stageWaitersQueuedAt = nil
-        LCNavLog("[LCNav] switcher stage ready: cover was %@, %.2fs after cards raised, %d queued action(s) running",
-                 wasStanding ? "standing" : "never standing",
-                 Date().timeIntervalSince(raisedAt), waiting.count)
         for work in waiting { work() }
     }
 
@@ -1618,8 +1567,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// Only past the deadline, said in the log.
     func releaseStageWaitersPastDeadline() {
         guard !stageWaiters.isEmpty else { return }
-        LCNavLog("[LCNav] switcher stage-wait: deadline, %d queued action(s) released over a cover still in window",
-                 stageWaiters.count)
         coverStillStanding = false
         let waiting = stageWaiters
         stageWaiters = []
@@ -1981,11 +1928,8 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// the ground is the screen going soft as the cards leave it,
     /// not a second picture faded over the first.
     func beginEntrance() {
-        LCNavLog("[LCTime] switcher entrance begin")
         guard entrancePrepared, !entranceBegun else { return }
         entranceBegun = true
-        LCNavLog("[LCNav] switcher gestures live: entrance begun, cover %@, stack/swipe/tap answer now",
-                 coverStillStanding ? "still standing (stage work queues)" : "none")
         // The ground, taken over without a seam: the very layer
         // the pause haptic raised, pinned to the front of the
         // main window so the cover's teardown under the cards
@@ -2317,12 +2261,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             share.alpha = CGFloat(share.layer.presentation()?.opacity ?? Float(share.alpha))
             share.layer.removeAllAnimations()
         }
-        LCNavLog("[LCNav] switcher exit: measured layers %.2fs cardsTo=%.0f crossfade=%@ baked=%@ %@",
-                 duration, stackToX,
-                 stillCrossfades ? "still-to-live" : "none",
-                 coverStill && layers.contains(where: { $0.name == "still" })
-                     ? String(format: "%.3f", bakedShrink) : "none",
-                 layerLog.joined(separator: " | "))
         // Any layout the tap provoked runs once, here, before
         // the measured geometry is stood: a window re-framing
         // its root view under a transform is answered in this
@@ -2435,7 +2373,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             still?.removeFromSuperview()
             CATransaction.commit()
             desktopShrinkReleasing = false
-            LCNavLog("[LCNav] switcher exit: landed, desktop identity, teardown now")
             completion()
         }
         exitAnimator = animator
@@ -2477,7 +2414,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
     /// closed, so no picture, card or half-closed app outlives
     /// the window.
     func tearDown() {
-        LCNavLog("[LCTime] switcher controller tearDown")
         // Mid-handoff at the transfer's own dismiss, the
         // overlay, shadow, observer and retain are the
         // handoff still standing in the main window --
@@ -2706,8 +2642,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         // is that very cover, home and gone by the time this runs.
         commitToStage("ground tap home") { [weak self] in
             let zoomWindow = DecoratedAppSceneViewController.lc_zoomPresentedWindow()
-            LCNavLog("[LCNav] switcher ground tapped: zoom window behind=%@",
-                     zoomWindow != nil ? "yes, closing it home" : "no, desktop already")
             HomeAppSwitcher.dismiss(animated: true) {
                 zoomWindow?.lc_closeFullScreenWithZoom(animated: true, completion: {})
             }
@@ -2732,20 +2666,12 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         // (the grow, no-growth and small-restore lines below):
         // a tap whose cards simply vanished reads here as the
         // path that took them, not as a guess.
-        LCNavLog("[LCNav] switcher card tapped: builtIn=%@ terminated=%@ maximized=%@ coverStanding=%@ entrance=%@",
-                 card.builtInID ?? "no",
-                 card.terminatedUUID ?? "no",
-                 card.decorated?.isMaximized == true ? "yes" : "no",
-                 coverStillStanding ? "yes" : "no",
-                 entranceBegun ? "begun" : "not begun")
         // Opened by this tap, so the newest card from here: the
         // desktop's cards centre it, and a pause inside it
         // centres the app this one was chosen over.
         HomeAppSwitcher.noteCardOpened(guestUUID: card.app?.appUUID ?? card.terminatedUUID,
                                        builtInID: card.builtInID)
         if let id = card.builtInID {
-            LCNavLog("[LCNav] switcher built-in card tapped: %@ opener=%@",
-                     id, HomeAppSwitcher.builtInOpener != nil ? "set" : "MISSING")
             // Before any waiter registers inside the growth:
             // a previous session's on-screen entry must not
             // answer this tap standing at registration.
@@ -2791,7 +2717,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             // ordinary icon-zoom launch through
             // AppLaunchCoordinator, forgotten where it lands
             // (HomeAppSwitcher.relaunchTerminatedGuest).
-            LCNavLog("[LCNav] switcher terminated card tapped: uuid=%@ relaunch=no-grow", terminatedUUID)
             commitToStage("terminated card relaunch") {
                 HomeAppSwitcher.dismiss(animated: false) {
                     HomeAppSwitcher.relaunchTerminatedGuest(uuid: terminatedUUID)
@@ -2905,7 +2830,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
                               || quarantineCover != nil || sourceRect != nil)
         }
         guard let still = desktopStill, let window = desktopWindow else {
-            LCNavLog("[LCNav] card-handoff: NO opaque ground, live app waits for the growth (old order)")
             return false
         }
         still.isHidden = false
@@ -2965,16 +2889,10 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             // is the cards simply disappearing. Said out loud,
             // with the reason, so that path is never mistaken
             // for a tap the stack misrouted.
-            LCNavLog("[LCNav] switcher card grow refused: reduceMotion=%@ picture=%@",
-                     UIAccessibility.isReduceMotionEnabled ? "yes" : "no",
-                     card.picture == nil ? "none" : "wrong shape")
             return false
         }
         let start = card.pictureRect(in: view)
         guard start.width > 24, start.height > 24 else {
-            LCNavLog("[LCNav] switcher card grow refused: start rect %.0f,%.0f %.0fx%.0f too small",
-                     start.origin.x, start.origin.y,
-                     start.width, start.height)
             return false
         }
         isOpeningCard = true
@@ -3100,8 +3018,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         // The header stands where it stood and fades in the
         // growing spring below, as iOS lets the name go.
         card.hidePictureForGrowth()
-        LCNavLog("[LCNav] switcher card growing from %.0f,%.0f %.0fx%.0f",
-                 start.origin.x, start.origin.y, start.width, start.height)
 
         let corners = CABasicAnimation(keyPath: "cornerRadius")
         corners.fromValue = overlay.layer.cornerRadius
@@ -3223,10 +3139,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         desktopShrinkHeld = false
         desktopShrinkTransform = nil
         desktopRoot?.transform = .identity
-        LCNavLog("[LCNav] card-handoff: mounting live app %.2fs after tap, growth %@, ground %@",
-                 Date().timeIntervalSince(tappedAt),
-                 openingGrowthDone ? "landed" : "running",
-                 desktopStill != nil ? "opaque still+blur" : "NONE (old order)")
         let began = Date()
         handoffOverlay = overlay
         handoffGrowthShadow = growthShadow
@@ -3326,8 +3238,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             CATransaction.commit()
             self.dimmingShare?.removeFromSuperview()
             self.dimmingShare = nil
-            LCNavLog("[LCNav] card-handoff: elapsed=%.2fs reason=%@, dissolving still over live app",
-                     Date().timeIntervalSince(began), reason)
             UIView.animate(withDuration: duration, delay: 0,
                            options: [.curveEaseInOut, .beginFromCurrentState]) {
                 overlay.alpha = 0
@@ -3366,8 +3276,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             outcomeHandled = true
             cancelSettled?()
             cancelSettled = nil
-            LCNavLog("[LCNav] card-handoff: settled standing %.2fs after tap, reason=%@",
-                     Date().timeIntervalSince(tappedAt), reason)
             let elapsed = Date().timeIntervalSince(began)
             // The still stands until BOTH signals have
             // landed (this settled report and the growth's
@@ -3412,9 +3320,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             var firstTouch: () -> Void = {}
             firstTouch = { [weak self] in
                 guard let self, self.isOpeningCard, !dissolveStarted else { return }
-                LCNavLog("[LCNav] card-handoff: first touch %.2fs after tap, growth %@",
-                         Date().timeIntervalSince(tappedAt),
-                         self.openingGrowthDone ? "landed" : "running, fast-forwarding")
                 if self.openingGrowthDone {
                     dissolveStill("first touch", 0.16)
                     return
@@ -3503,7 +3408,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
                 CATransaction.setDisableActions(true)
                 HomeAppSwitcher.dismiss(animated: false, liveAppAlreadyInHand: true)
                 CATransaction.commit()
-                LCNavLog("[LCNav] card-handoff: still transferred to main window, switcher down at landing")
                 return true
             }
             func standPassthrough() {
@@ -3515,9 +3419,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
                 }
                 window.passesTouchesToLiveApp = true
             }
-            LCNavLog("[LCNav] card-handoff: touches live %.2fs after tap (mount %.2fs, growth %@), still stands until the landing unless touched",
-                     Date().timeIntervalSince(tappedAt), elapsed,
-                     self.openingGrowthDone ? "landed" : "running")
             // Untouched: transfer and dissolve wait on
             // the second of the two signals, never a
             // clock. Settled after the landing (a slow
@@ -3554,8 +3455,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             // Observer, overlay, shadow and retain
             // whole, as every terminal path owes them.
             self.cleanupHandoff()
-            LCNavLog("[LCNav] switcher card growth: open failed %.2fs after tap, reason=%@, cards restored",
-                     Date().timeIntervalSince(tappedAt), reason)
             // The cards stand again, so the bar the
             // growth brought back goes again, on the
             // stack's return below.
@@ -3601,16 +3500,12 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
         // the moment it returns.
         func onOutcome(standing: Bool, reason: String) {
             guard !outcomeHandled else {
-                LCNavLog("[LCNav] card-handoff: late settled signal ignored standing=%@ reason=%@",
-                         standing ? "yes" : "NO", reason)
                 return
             }
             if !openRealReturned {
                 if pendingOutcome == nil {
                     pendingOutcome = (standing, reason)
                 } else {
-                    LCNavLog("[LCNav] card-handoff: second settled signal before open returned ignored standing=%@ reason=%@",
-                             standing ? "yes" : "NO", reason)
                 }
                 return
             }
@@ -3633,8 +3528,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             // precisely because it stands. A failure report
             // in hand is the ending either way.
             if !accepted && pending.standing {
-                LCNavLog("[LCNav] card-handoff: open refused beside a standing signal (%@); standing wins",
-                         pending.reason)
             }
             onOutcome(standing: pending.standing, reason: pending.reason)
         } else if !accepted {
@@ -3649,8 +3542,6 @@ final class HomeAppSwitcherViewController: UIViewController, UIGestureRecognizer
             // handoff line on device, the path that ended
             // the open is the one missing its report, and
             // the fix belongs there, not in a deadline here.
-            LCNavLog("[LCNav] card-handoff: open accepted %.2fs after tap, waiting on settled signal",
-                     Date().timeIntervalSince(tappedAt))
         }
     }
 

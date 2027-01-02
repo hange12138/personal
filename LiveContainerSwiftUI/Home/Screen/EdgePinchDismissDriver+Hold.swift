@@ -18,7 +18,6 @@ struct EdgePinchTouchSample {
 extension EdgePinchDismissDriver {
     func cancelDwell(reason: String? = nil) {
         if dwellAnchor != nil, let reason {
-            logAsync("[LCNav] %@ hold dwell cancelled: %@", diagnosticLabel, reason)
         }
         dwellGeneration += 1
         dwellWork?.cancel()
@@ -72,7 +71,6 @@ extension EdgePinchDismissDriver {
                 // and with it the bar the pause faded comes back
                 // (cancelPrewarmedWindow, no cards standing).
                 HomeAppSwitcher.cancelPrewarmedWindow()
-                LCNavLog("[LCNav] %@ hold disarmed: pulled back to the rim travel=%.0f", diagnosticLabel, travel)
             } else {
                 armedScale = currentScale
                 armedEdge = startEdge
@@ -232,9 +230,6 @@ extension EdgePinchDismissDriver {
         // tracked and the picture still following the finger.
         // Begun, tracking and eligible is the pause's whole truth.
         guard hasBegun, trackedTouch != nil, holdEnabled, !holdConsumed, !holdArmed else {
-            LCNavLog("[LCNav] %@ hold dropped: begun=%@ tracking=%@ state=%d",
-                     diagnosticLabel, hasBegun ? "yes" : "no",
-                     trackedTouch != nil ? "yes" : "no", state.rawValue)
             return
         }
         let travel = outwardTravel(edge: startEdge ?? .left,
@@ -258,9 +253,6 @@ extension EdgePinchDismissDriver {
         // its own clock where the release actually commits
         // to them (pinDesktopBlurForSwitcher), so a committed
         // pause loses nothing but the early start.
-        LCNavLog("[LCNav] %@ hold armed edge=%@ travel=%.0f scale=%.3f gen=%d; picture still the finger's",
-                 diagnosticLabel, startEdge?.name ?? "none",
-                 travel, currentScale, touchGeneration)
     }
 
     /// The pause armed, and then the hand carried on anyway
@@ -339,13 +331,6 @@ extension EdgePinchDismissDriver {
         // lift, stays the cards.
         let opening = delta <= -40
             && decisionVelocity(velocity) >= 0.35
-        logAsync("[LCNav] %@ hold release edge=%@ armedTravel=%.0f travel=%.0f delta=%.0f v=%.2f line=%.2f decision=%@ gen=%d",
-                 diagnosticLabel, edge.name,
-                 armedTravel, travel, delta, velocity,
-                 zoomTuning.releaseVelocity,
-                 goesHome ? "home-fast"
-                     : opening ? "opening-springback" : "cards",
-                 touchGeneration)
         if goesHome { return .home }
         return opening ? .opening : .cards
     }
@@ -398,11 +383,6 @@ extension EdgePinchDismissDriver {
         // right-edge pause whose card sprang to the opposite
         // side. Logged beside the source, so one device log
         // separates the doors and proves which edge each took.
-        logAsync("[LCNav] %@ hold commit source=%@ edge=%@ state=%d begun=%@ armedScale=%.3f",
-                 diagnosticLabel, source,
-                 armedEdge?.name ?? "none",
-                 state.rawValue,
-                 hasBegun ? "yes" : "no", armedScale)
         // The held geometry, said once more at the commit
         // itself: the owner's copy is whatever the last
         // moved frame reported, and a release that arrived
@@ -437,7 +417,6 @@ extension EdgePinchDismissDriver {
             // from here -- a close fades it, a spring-back
             // leaves the cover's standing.
             HomeAppSwitcher.cancelPrewarmedWindow()
-            LCNavLog("[LCNav] %@ hold declined at release; ordinary release runs", diagnosticLabel)
             return false
         }
         // The cards committed to the render server before the
@@ -458,7 +437,6 @@ extension EdgePinchDismissDriver {
         if state == .possible || state == .began || state == .changed {
             state = .cancelled
         }
-        logAsync("[LCNav] %@ hold accepted at release; driver cancelled at rest under the cards", diagnosticLabel)
         return true
     }
 
@@ -539,13 +517,6 @@ extension EdgePinchDismissDriver {
     /// driver has always claimed. The left asks the strip's own gate
     /// — the guest confirmed able to go back keeps its edge even
     /// mid-entrance, where no strip is there to decline for it.
-    /// The bottom answers the same way for a maximized guest
-    /// whose bottom sensor stands (switch on): a finger
-    /// starting in the bottom rim mid-entrance, where the
-    /// strip rides hidden inside the scaling cover, is the
-    /// bottom swipe's -- the corners stay the pair's, asked
-    /// first. No bottom strip (built-in screen, switch off)
-    /// claims nothing here.
     func windowEdge(for touch: UITouch, in window: UIWindow) -> LCEdgeSide? {
         // Through `point(of:)`, the driver's one bounded reading
         // of where a finger is, never a raw location of its own.
@@ -553,10 +524,6 @@ extension EdgePinchDismissDriver {
         let edgeWidth: CGFloat = 34
         if point.x <= edgeWidth { return (leftStrip?.shouldClaim?() ?? false) ? .left : nil }
         if point.x >= window.bounds.width - edgeWidth { return .right }
-        if bottomStrip != nil, LCBottomSwipeHome.isEnabled,
-           point.y >= window.bounds.height - edgeWidth {
-            return .bottom
-        }
         return nil
     }
 }

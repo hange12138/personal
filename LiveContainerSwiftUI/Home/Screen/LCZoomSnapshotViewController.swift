@@ -199,7 +199,6 @@ final class LCZoomCoverState: NSObject, ObservableObject {
     @objc(presentController:sourceID:animated:cardGate:)
     func present(_ controller: LCZoomSnapshotViewController, sourceID: String,
                  animated: Bool, cardGate: Bool) -> Bool {
-        LCNavLog("[LCTime] coverState presentCall animated=%@ liveSwap=%@ cardGate=%@ coverStanding=%@", animated ? "yes" : "no", controller.entranceWasLiveSwap ? "yes" : "no", cardGate ? "yes" : "no", cover == nil ? "no" : "yes")
         guard cover == nil else { return false }
         // An unanimated removal may never call onDismiss at all; its
         // controller was settled by the fallback in `dismissZoom`, and
@@ -240,7 +239,7 @@ final class LCZoomCoverState: NSObject, ObservableObject {
         // State only: SwiftUI presents it (the guest
         // fullScreenCover in HomeScreenPresentation), with
         // the zoom out of the real icon.
-        LCNavLog("[LCTime] coverState presentStateSet generation=%d animated=%@", generation, animated ? "yes" : "no")
+        LCOpLog("cover.present", "gen=\(generation) animated=\(animated) cardGate=\(cardGate) source=\(sourceID)")
         if animated {
             cover = made
         } else {
@@ -254,7 +253,7 @@ final class LCZoomCoverState: NSObject, ObservableObject {
     /// reports it gone, whichever way it went — code, edge swipe, or the
     /// system's own dismissal — so teardown runs exactly once.
     func dismiss(_ controller: LCZoomSnapshotViewController, animated: Bool) -> Bool {
-        LCNavLog("[LCTime] coverState dismissCall animated=%@ standing=%@", animated ? "yes" : "no", cover?.controller === controller ? "yes" : "no")
+        LCOpLog("cover.dismissState", "animated=\(animated) gen=\(controller.coverGeneration)")
         guard cover?.controller === controller else { return false }
         if animated {
             cover = nil
@@ -269,7 +268,6 @@ final class LCZoomCoverState: NSObject, ObservableObject {
     /// queue of controllers that left, oldest first — never the cover
     /// currently up, which a late report used to tear down.
     func handleCoverOnDismiss() {
-        LCNavLog("[LCTime] coverState onDismiss queued=%d", awaitingDismiss.count)
         // Entries already reported by identity (the card
         // gate's own report below) claim nothing here: a
         // late onDismiss must not swallow the next cover's.
@@ -437,6 +435,33 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// report only re-scanned the same hierarchy.
     private var mirrorSettledReported = false
     private var isDismissing = false
+    /// A code dismissal asked for the animated shrink:
+    /// its onDismiss may land at the shrink's first
+    /// frame, and the teardown then waits for the
+    /// transition coordinator (see `coverDidDismiss`).
+    private var dismissalWasAnimated = false
+    /// The onDismiss report is held until the dismissal
+    /// transition itself completes, so cleanup cannot
+    /// empty the cover mid-shrink.
+    private var deferredDismissalPending = false
+    /// The guest's own edge strips, raised to the window
+    /// for the entrance alone (see `raiseEdgeStrips`),
+    /// each with the home it returns to. The home is
+    /// weak: a container torn down under the entrance
+    /// leaves the strip to be detached, not resurrected.
+    private struct RaisedStrip {
+        let strip: LCEdgeSensorView
+        weak var home: UIView?
+        let index: Int
+        let frame: CGRect
+    }
+    private var raisedStrips: [RaisedStrip] = []
+    /// Covers alive this minute, for the leak audit
+    /// (build #31): every open makes one, and the
+    /// deinit log says whether the last cycle's cover
+    /// -- mirror, driver and entrance picture with it
+    /// -- actually went. Temporary diagnostic.
+    static var liveCoverCount = 0
     /// A close gesture ran and its outcome is not settled yet: the live
     /// scene stands in the cover being scaled until the system either
     /// finishes or springs back, and exactly one of those must be reported.
@@ -640,18 +665,20 @@ final class LCZoomSnapshotViewController: UIViewController {
         mirror.onEdgeHoldArmedMoved = { [weak self] _, rect in self?.noteHeldRect(rect) }
         mirror.onEdgeCrossPageClose = { [weak self] rect in self?.crossPageClose(from: rect) ?? false }
         mirror.onDismissalAttached = { [weak self] in self?.onDismissalAttached?() }
+        Self.liveCoverCount += 1
         resignObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.willResignActiveNotification,
             object: nil, queue: .main) { [weak self] _ in
             guard let self, self.interactionUnsettled,
                   !self.interactionCommittedToClose,
                   !self.switcherTeardownPending else { return }
-            LCNavLog("[LCNav] edge-outcome: resign active mid-gesture; settling as spring-back")
             self.settleInteraction(closed: false)
         }
     }
 
     deinit {
+        Self.liveCoverCount -= 1
+        LCOpLog("cover.deinit", "gen=\(coverGeneration)")
         if let resignObserver {
             NotificationCenter.default.removeObserver(resignObserver)
         }
@@ -778,13 +805,9 @@ final class LCZoomSnapshotViewController: UIViewController {
         // swipe home or springs back, as a refused hold
         // already does.
         guard HomeAppSwitcherCard.backgroundEnabled else {
-            LCNavLog("[LCNav] guest hold refused: background mode off")
             return false
         }
         guard !switcherTeardownPending, didPresent else {
-            LCNavLog("[LCNav] guest hold refused: pending=%@ unsettled=%@ presented=%@",
-                     switcherTeardownPending ? "yes" : "no",
-                     interactionUnsettled ? "yes" : "no", didPresent ? "yes" : "no")
             return false
         }
         // This cover's one child is the live window adopted into
@@ -792,7 +815,6 @@ final class LCZoomSnapshotViewController: UIViewController {
         // a cover whose adoption anything has since undone.
         guard let decorated = children.compactMap({ $0 as? DecoratedAppSceneViewController }).first
             ?? DecoratedAppSceneViewController.lc_zoomPresentedWindow() else {
-            LCNavLog("[LCNav] guest hold refused: no window under the cover")
             return false
         }
         // The commit first, whole: the hold captures the
@@ -863,7 +885,6 @@ final class LCZoomSnapshotViewController: UIViewController {
             // stands after all, so the leaving is taken back
             // whole -- video resumed.
             decorated.lc_clearGuestMinimizedForStaying()
-            LCNavLog("[LCNav] guest hold refused: switcher would not show")
             return false
         }
         // The cover hidden in the same transaction the cards
@@ -943,7 +964,6 @@ final class LCZoomSnapshotViewController: UIViewController {
         func settle(_ why: String) {
             guard self.switcherTeardownPending,
                   self.switcherDecorated === decorated else { return }
-            LCNavLog("[LCNav] guest hold settle: %@", why)
             self.tearDownUnderSwitcher(decorated: decorated)
         }
         var deadlineWork: DispatchWorkItem?
@@ -1019,7 +1039,6 @@ final class LCZoomSnapshotViewController: UIViewController {
             // landed first, by a path that left the cover item
             // standing): the cover itself comes down, or the cards
             // would be handed a desktop with a picture over it.
-            LCNavLog("[LCNav] guest hold teardown: window owns no cover; cover down on its own")
             dismissZoom(animated: false, completion: live)
             return
         }
@@ -1103,6 +1122,7 @@ final class LCZoomSnapshotViewController: UIViewController {
             // and the settled report; reaching a window is the
             // adoption's moment, not the landing's.
             self.installMirror(in: window, from: "didMoveToWindow")
+            self.raiseEdgeStrips(in: window)
             // The wallpaper/blur note from here, not
             // viewWillAppear: there the cover may not stand in
             // any window yet, its coordinator unresolvable, so
@@ -1252,17 +1272,22 @@ final class LCZoomSnapshotViewController: UIViewController {
             snapshot = nil
             snapshotIsLaunchScreen = false
             snapshotIsGroundUnderLive = false
-            // The entrance ground stands opaque; settled,
-            // it went clear at the landing and stays clear
-            // (a data wipe replacing the picture under a
-            // settled cover must not re-stand the white).
-            if isViewLoaded, !didPresent {
+            // The ground stands opaque for the cover's
+            // whole life, the original zoom shape (build
+            // #31): clearing it at the settled landing
+            // (build #30) and at the release (build #29)
+            // both changed the shrink's feel, and the
+            // white corners under the icon are the
+            // accepted price of the untouched transition.
+            if isViewLoaded {
                 view.backgroundColor = .systemBackground
+                view.isOpaque = true
             }
             return
         }
-        if isViewLoaded, !didPresent {
+        if isViewLoaded {
             view.backgroundColor = .systemBackground
+            view.isOpaque = true
         }
         snapshotIsLaunchScreen = isLaunchScreen
         guard picture !== snapshot else {
@@ -1340,6 +1365,67 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// chrome, exactly as it places the pair.
     @objc func bottomEdgeSensorView() -> UIView? {
         mirror.bottomSensorView()
+    }
+
+    /// The guest's own edge strips, raised to the window
+    /// itself above the transition container for the
+    /// entrance alone. Why: during the system's zoom
+    /// entrance the presented hierarchy stands inside
+    /// its transition container with interaction held
+    /// by the transition, and an edge touch reaches
+    /// nobody -- not the strips riding the scaling
+    /// cover, and not the driver on the window either
+    /// (device log 2027-01-02: two entrances of ~0.95s,
+    /// zero touchesBegan and zero refusals between
+    /// coverPresent and zoomFinish; the first touch
+    /// the driver ever saw landed after the finish).
+    /// The same strips the settled guest uses -- same
+    /// identity, same shouldClaim gate, same driver
+    /// relation, frame untouched -- are moved to the
+    /// one layer the transition does not hold, the
+    /// window's own hierarchy above that container, so
+    /// their rim is hit first and the window driver is
+    /// offered the touch as an ancestor's recognizer.
+    /// No second sensor set exists. Quick bar on raises
+    /// none: that road has no guest edge dismissal at
+    /// any moment. They return home whole at the
+    /// settled landing, at a close commit, and at
+    /// teardown -- never standing over the settled
+    /// guest or the desktop behind a shrink.
+    private func raiseEdgeStrips(in window: UIWindow) {
+        guard !didPresent, raisedStrips.isEmpty,
+              !MultitaskDockManager.shared.isQuickBarEnabled
+        else { return }
+        for view in edgeSensorViews() {
+            guard let strip = view as? LCEdgeSensorView,
+                  let home = strip.superview,
+                  home !== window else { continue }
+            raisedStrips.append(RaisedStrip(
+                strip: strip,
+                home: home,
+                index: home.subviews.firstIndex(of: strip) ?? 0,
+                frame: strip.frame))
+            window.addSubview(strip)
+        }
+        if !raisedStrips.isEmpty {
+            LCOpLog("edgeStrips.raise", "gen=\(coverGeneration)")
+        }
+    }
+
+    private func restoreEdgeStrips() {
+        guard !raisedStrips.isEmpty else { return }
+        for raised in raisedStrips {
+            if let home = raised.home {
+                home.insertSubview(
+                    raised.strip,
+                    at: min(raised.index, home.subviews.count))
+                raised.strip.frame = raised.frame
+            } else {
+                raised.strip.removeFromSuperview()
+            }
+        }
+        raisedStrips = []
+        LCOpLog("edgeStrips.restore", "gen=\(coverGeneration)")
     }
 
     /// The entrance landed, said once by whichever signal
@@ -1511,23 +1597,14 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// here — the caller is that report's own work.
     @objc func notePresentationSettled() {
         didPresent = true
-        // The ground goes clear here, at the landing and
-        // before any swipe: the live window fills the
-        // cover opaque, and the opaque ground's square
-        // corners were the white that shrank under the
-        // icon. Clearing it at the release instead mutated
-        // the cover inside the system's dismissal and the
-        // shrink paused at the lift (build #29) -- the
-        // transition is never touched mid-flight again.
-        // Clear for the cover's whole remaining life;
-        // past the corners (and a guest's transparent
-        // regions) the desktop shows, the stated trade.
-        // The entrance keeps its opaque ground.
-        if isViewLoaded, view.backgroundColor != .clear {
-            view.backgroundColor = .clear
-            view.isOpaque = false
-            LCNavLog("[LCTime] groundClear settled")
-        }
+        restoreEdgeStrips()
+        LCOpLog("cover.settled", "gen=\(coverGeneration) ground=opaque")
+        // No ground write at the landing: the cover's
+        // opaque systemBackground stands whole, the
+        // original zoom shape (build #31 removed build
+        // #30's settled clearing and build #29's release
+        // clearing alike; the white corners shrinking
+        // under the icon return, accepted).
         // The finish adopted the live window into this cover
         // before saying so, so a live swap's desktop blur
         // rises now -- over the root behind the settled
@@ -1592,9 +1669,10 @@ final class LCZoomSnapshotViewController: UIViewController {
     private func noteCommittedToClose() {
         guard !interactionCommittedToClose else { return }
         interactionCommittedToClose = true
+        restoreEdgeStrips()
+        LCOpLog("edge.commit", "gen=\(coverGeneration)")
         // Nothing of the cover's own rendering changes
-        // here: the ground went clear at the settled
-        // landing (`notePresentationSettled`), and a
+        // here: the ground stands opaque whole, and a
         // backgroundColor/isOpaque write inside the
         // system's dismissal is what paused the shrink
         // at the release in build #29.
@@ -1631,7 +1709,6 @@ final class LCZoomSnapshotViewController: UIViewController {
               !requireDismissing || dismissing else { return false }
         if !systemTookGesture {
             systemTookGesture = true
-            LCNavLog("[LCNav] edge-outcome: system took it; its answer stands")
         }
         if let coordinator, !dismissalCompletionRegistered {
             dismissalCompletionRegistered = true
@@ -1676,6 +1753,7 @@ final class LCZoomSnapshotViewController: UIViewController {
         // terminal now: only a deep travel is ever forced.
         _ = velocity
         releaseOutcome = outcome
+        LCOpLog("edge.release", "outcome=\(outcome) gen=\(coverGeneration)")
         let meantToClose = outcome != .springBack
         // Said before the decision below, not after it: the driver's
         // commit already said this for an ordinary swipe, and this
@@ -1727,8 +1805,6 @@ final class LCZoomSnapshotViewController: UIViewController {
         }
         if view.window == nil { return }
         if meantToClose {
-            LCNavLog("[LCNav] edge-outcome: no coordinator at began or ended; closing by code (outcome=%@)",
-                     String(describing: outcome))
             interactionUnsettled = false
             interactionArmed = false
             interactionCommittedToClose = false
@@ -1757,11 +1833,10 @@ final class LCZoomSnapshotViewController: UIViewController {
         releaseOutcome = nil
         systemTookGesture = false
         if !closed {
-            // The ground stays clear through the rebound,
-            // as it stood since the settled landing:
-            // restoring it here was build #29's other
-            // mid-transition write, and the settled cover
-            // needs no opaque ground under the live window.
+            LCOpLog("edge.springBack", "gen=\(coverGeneration)")
+            // The ground stands opaque through the
+            // rebound, as it stood since the entrance:
+            // no ground write lands inside a transition.
             // The cover stands full-screen again: the
             // desktop blur behind it goes back to sleep.
             HomeWallpaperLayer.sleepDesktopBlurForCover()
@@ -1838,6 +1913,8 @@ final class LCZoomSnapshotViewController: UIViewController {
             return
         }
         isDismissing = true
+        dismissalWasAnimated = animated
+        restoreEdgeStrips()
         // The root shows round the shrinking picture again:
         // a desktop blur slept under this cover stands back
         // up before the shrink's first frame.
@@ -1873,16 +1950,64 @@ final class LCZoomSnapshotViewController: UIViewController {
         }
     }
 
-    /// The cover is fully gone, whichever way it went. Exactly one
-    /// report runs: a code dismissal's completion, or the user's hand.
+    /// SwiftUI's onDismiss, whichever way the cover went.
+    /// It lands at the dismissal's first frame, not its
+    /// last (device log 2027-01-02: commit 57.253,
+    /// onDismiss 57.263, the shrink still flying), and
+    /// running the teardown there emptied the cover --
+    /// cleanup hid and reparented the live window out
+    /// of it -- so the rest of the shrink scaled an
+    /// empty shell: the pause-then-play at the lift.
+    /// A hand dismissal and an animated code dismissal
+    /// therefore hold their report until the transition
+    /// coordinator completes; the live window rides the
+    /// shrink whole, as a built-in screen's content
+    /// does, and cleanup lands with the picture. The
+    /// mirror still comes off the window at once, so no
+    /// finger drives a cover already leaving. Cards
+    /// teardown and the card gate report as they always
+    /// have, and a coordinator that will not register
+    /// (no transition in flight) reports at once. A
+    /// bounded fallback answers a completion that never
+    /// comes, so teardown cannot wedge.
     func coverDidDismiss() {
+        guard !deferredDismissalPending else { return }
         dismissalReported = true
+        mirror.remove()
+        LCZoomCoverState.shared.forgetAwaitingDismiss(controller: self)
+        let deferrable = (interactionUnsettled || dismissalWasAnimated)
+            && !switcherTeardownPending && !isCardGateCover
+        if deferrable,
+           let coordinator = coverAncestor.transitionCoordinator
+               ?? transitionCoordinator,
+           coordinator.animate(alongsideTransition: nil,
+                               completion: { [weak self] _ in
+                                   self?.runDeferredDismissal(via: "coordinator")
+                               }) {
+            deferredDismissalPending = true
+            LCOpLog("cover.dismissDeferred", "gen=\(coverGeneration)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.runDeferredDismissal(via: "timeout")
+            }
+            return
+        }
+        runDismissalReport()
+    }
+
+    private func runDeferredDismissal(via: String) {
+        guard deferredDismissalPending else { return }
+        deferredDismissalPending = false
+        LCOpLog("cover.dismissRun", "via=\(via) gen=\(coverGeneration)")
+        runDismissalReport()
+    }
+
+    /// Exactly one report runs: a code dismissal's
+    /// completion, or the user's hand.
+    private func runDismissalReport() {
         interactionUnsettled = false
         interactionArmed = false
         interactionCommittedToClose = false
         releaseOutcome = nil
-        mirror.remove()
-        LCZoomCoverState.shared.forgetAwaitingDismiss(controller: self)
         if let done = pendingDismissCompletion {
             pendingDismissCompletion = nil
             onDismissed = nil
@@ -1901,6 +2026,14 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// callback is let go in this breath, not retained by a
     /// queue entry or a stale closure until the next open.
     private func dismantleAfterDismissal() {
+        // Symmetric teardown, whichever door reported:
+        // the mirror (driver off the window, strips
+        // detached) goes here too, not only on the
+        // onDismiss path, so no cycle leaves a driver
+        // claiming edges under the next cover.
+        restoreEdgeStrips()
+        mirror.remove()
+        LCOpLog("cover.dismantle", "gen=\(coverGeneration) picture=\(snapshot.map { NSStringFromClass(type(of: $0)) } ?? "none")")
         snapshot?.removeFromSuperview()
         snapshot = nil
         snapshotIsLaunchScreen = false

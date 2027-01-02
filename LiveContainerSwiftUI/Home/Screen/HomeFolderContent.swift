@@ -168,14 +168,9 @@ struct HomeFolderContent: View {
         while !Task.isCancelled {
             let ready = model.folderPageIconsReady(id)
             if ready.ready >= ready.total {
-                LCNavLog("[LCTime] folder iconsReady id=%@ ready=%d/%d waitedMs=%d",
-                         id, ready.ready, ready.total,
-                         Int((Date.timeIntervalSinceReferenceDate - start) * 1000))
                 return
             }
             if Date.timeIntervalSinceReferenceDate - start > 2 {
-                LCNavLog("[LCTime] folder iconsReadyTimeout id=%@ ready=%d/%d",
-                         id, ready.ready, ready.total)
                 return
             }
             try? await Task.sleep(for: .milliseconds(50))
@@ -183,9 +178,6 @@ struct HomeFolderContent: View {
     }
 
     private func zoomOut() {
-        LCNavLog("[LCTime] folder viewAppear id=%@ shown=%@ settled=%@",
-                 id, model.isFolderShown ? "yes" : "no",
-                 model.isFolderSettled ? "yes" : "no")
         withAnimation(HomeDesign.folderZoom) {
             isOut = true
         } completion: {

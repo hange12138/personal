@@ -799,11 +799,6 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
     CGRect hostBounds = self.view.superview.bounds;
     if (CGRectIsEmpty(hostBounds)) return;
     if (CGRectEqualToRect(self.view.frame, hostBounds)) return;
-    LCNavLogF(@"[LCNav] frame-sync repin maximized %@ -> %@ host=%ld bundleId=%@",
-              NSStringFromCGRect(self.view.frame),
-              NSStringFromCGRect(hostBounds),
-              (long)self.view.window.windowScene.interfaceOrientation,
-              self.appSceneVC.bundleId);
     self.view.frame = hostBounds;
 }
 
@@ -897,16 +892,6 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
     // here), and the two need different fixes. The line
     // below it, with the derived target, is the accepted
     // turn's.
-    LCNavLogF(@"[LCNav] frame-sync rotation arrived size=%@ maximized=%@ transitioning=%@ minimizing=%@ stashed=%@ hidden=%@ transformIdentity=%@ coordinator=%@ bundleId=%@",
-              NSStringFromCGSize(size),
-              self.isMaximized ? @"YES" : @"NO",
-              self.isWindowFrameTransitioning ? @"YES" : @"NO",
-              self.isMinimizing ? @"YES" : @"NO",
-              self.isStashed ? @"YES" : @"NO",
-              self.view.hidden ? @"YES" : @"NO",
-              CGAffineTransformIsIdentity(self.view.transform) ? @"YES" : @"NO",
-              coordinator ? @"YES" : @"NO",
-              self.appSceneVC.bundleId);
     // A windowed window joins the turn too (see
     // lc_beginWindowedRotationWithCoordinator:): its frame
     // used to be answered after the fact -- a settings diff
@@ -977,14 +962,6 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
     CGRect targetFrame = CGRectMake(hostBounds.origin.x, hostBounds.origin.y,
                                     targetLandscape ? longSide : shortSide,
                                     targetLandscape ? shortSide : longSide);
-    LCNavLogF(@"[LCNav] frame-sync rotation willTransition size=%@ frame=%@ host=%@ target=%@ hostOrientation=%ld duration=%.3f bundleId=%@",
-              NSStringFromCGSize(size),
-              NSStringFromCGRect(self.view.frame),
-              NSStringFromCGRect(hostBounds),
-              NSStringFromCGRect(targetFrame),
-              (long)hostOrientation,
-              coordinator.transitionDuration,
-              self.appSceneVC.bundleId);
     // No early return when the derived target still
     // stands at the current frame: neither witness above
     // may have turned yet at this call (the size of a
@@ -1070,11 +1047,6 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
                     CGRectMake(0, 0, frame.size.width, frame.size.height);
             }
         }
-        LCNavLogF(@"[LCNav] frame-sync rotation alongside frame=%@ host=%@ content=%@ bundleId=%@",
-                  NSStringFromCGRect(frame),
-                  NSStringFromCGRect(turnedHostBounds),
-                  NSStringFromCGRect(strongSelf.appSceneVC.contentView.frame),
-                  strongSelf.appSceneVC.bundleId);
     } completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
         typeof(self) strongSelf = weakSelf;
         if (!strongSelf) return;
@@ -1153,14 +1125,6 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
                self.view.window.windowScene.interfaceOrientation)) {
         [self lc_reapplyGuestOrientationIfNeeded];
     }
-    LCNavLogF(@"[LCNav] frame-sync rotation completed cancelled=%@ source=%@ frame=%@ host=%@ content=%@ hostOrientation=%ld bundleId=%@",
-              cancelled ? @"YES" : @"NO",
-              source,
-              NSStringFromCGRect(self.view.frame),
-              NSStringFromCGRect(self.view.superview.bounds),
-              NSStringFromCGRect(self.appSceneVC.contentView.frame),
-              (long)self.view.window.windowScene.interfaceOrientation,
-              self.appSceneVC.bundleId);
 }
 
 /// A windowed window's turned frame, read off the host as
@@ -1262,12 +1226,6 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
             [strongSelf refreshSplitDivider];
         }
         [strongSelf lc_applyLightsWindowedRotationAlongside];
-        LCNavLogF(@"[LCNav] frame-sync windowed rotation alongside frame=%@ host=%@ slot=%ld stashed=%@ bundleId=%@",
-                  NSStringFromCGRect(frame),
-                  NSStringFromCGRect(strongSelf.view.superview.bounds),
-                  (long)strongSelf.snapSlot,
-                  strongSelf.isStashed ? @"YES" : @"NO",
-                  strongSelf.appSceneVC.bundleId);
     } completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
         typeof(self) strongSelf = weakSelf;
         if (!strongSelf) return;
@@ -1324,12 +1282,6 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
     [self updateOriginalFrame];
     self.appSceneVC.shouldSkipDebounceOnce = YES;
     [self.appSceneVC updateFrameWithSettingsBlock:nil];
-    LCNavLogF(@"[LCNav] frame-sync windowed rotation completed cancelled=%@ source=%@ frame=%@ host=%@ bundleId=%@",
-              cancelled ? @"YES" : @"NO",
-              source,
-              NSStringFromCGRect(self.view.frame),
-              NSStringFromCGRect(self.view.superview.bounds),
-              self.appSceneVC.bundleId);
 }
 
 - (void)viewDidLayoutSubviews {

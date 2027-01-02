@@ -224,13 +224,10 @@ struct HomeSpringboard: View {
                 guard case .addOn(let pageID)? = HomeItem(id: id),
                       model.addOnPageIDs.contains(pageID),
                       LCAddOnPages.page(id: pageID) != nil else {
-                    LCNavLog("[LCNav] built-in card open refused id=%@: unknown id", id)
                     return false
                 }
                 screen = .addOn(pageID); item = .addOn(pageID)
             }
-            LCNavLog("[LCNav] built-in card open id=%@ unanimated=%@",
-                     id, unanimated ? "yes" : "no")
             // The same kept screen the icon opens; this only
             // names the door in its log.
             HomeBuiltInScreenKeepAlive.noteEntry("card")
@@ -250,7 +247,6 @@ struct HomeSpringboard: View {
             // logged. Every switcher door is main-thread by
             // construction, so this is a door that does not exist
             // yet answering honestly.
-            LCNavLog("[LCNav] built-in card open refused id=%@: off the main thread", id)
             return false
         }
     }

@@ -128,7 +128,6 @@ final class HomeNativeZoomMirror {
     /// gesture delegate, whose simultaneous answer for a bound
     /// pan is always no.
     let boundSystemPans = NSHashTable<UIGestureRecognizer>.weakObjects()
-    var didLogRefusedStalePinch = false
     /// Dismissal interactions no presentation may ever drive
     /// again, and the ones a standing presentation already
     /// owns: recognizer and target objects both, weak, and
@@ -251,7 +250,6 @@ final class HomeNativeZoomMirror {
             driver.view?.removeGestureRecognizer(driver)
             window.addGestureRecognizer(driver)
         }
-        driver.isTrackingEnabled = edgeInteractionEnabled
         driver.coordinateView = presentedController?.view ?? window
         Self.claimedDismissals.add(pinch)
         for pair in SystemZoomDismissal.targets(of: pinch) {
@@ -272,7 +270,6 @@ final class HomeNativeZoomMirror {
         guard strips.isEmpty else { return }
         let gesture = driver ?? makeDriver(guest: false)
         gesture.driverWindow = window
-        gesture.isTrackingEnabled = edgeInteractionEnabled
         gesture.coordinateView = presentedController?.view ?? window
         if gesture.view !== window {
             gesture.view?.removeGestureRecognizer(gesture)
@@ -306,15 +303,12 @@ final class HomeNativeZoomMirror {
     }
 
     /// The guest cover's entrance is over, by whichever report landed:
-    /// the edges come off their transition gate, the system's
-    /// dismissal pans are bound to the driver now that its
-    /// interaction is actually in the window, and the pinch scan
+    /// the system's dismissal pans are bound to the driver now that
+    /// its interaction is actually in the window, and the pinch scan
     /// asks again at the same moment instead of waiting for a
     /// timed retry — or worse, for a finger already mid-swipe.
-    /// Guest only in practice; Settings never closes the gate and never
-    /// calls this.
+    /// Guest only in practice; Settings never calls this.
     func presentationSettled(in window: UIWindow?) {
-        edgeInteractionEnabled = true
         presentationHasSettled = true
         entranceInProgress = false
         guard let window, !strips.isEmpty else { return }
@@ -356,17 +350,9 @@ final class HomeNativeZoomMirror {
     /// down; the touch's own end (or abandonment) asks again.
     var attemptDeferredUntilTouchEnds = false
     let gestureDelegate = EdgePinchGestureDelegate()
-    /// The driver's tracking gate. It no longer closes for a guest
-    /// entrance — the opening can be swiped back mid-animation, as
-    /// Settings' can — and stays only as the one switch that could
-    /// stop tracking whole.
-    var edgeInteractionEnabled = true {
-        didSet { driver?.isTrackingEnabled = edgeInteractionEnabled }
-    }
-    /// The entrance has landed (`presentationSettled`). Separate from
-    /// the tracking gate above, which no longer closes for the
-    /// entrance: what settled still gates is trusting scans — the
-    /// pinch scan's loose passes — never the finger.
+    /// The entrance has landed (`presentationSettled`): what
+    /// settled gates is trusting scans — the pinch scan's loose
+    /// passes — never the finger.
     var presentationHasSettled = false
     /// A guest cover is still growing out of its icon. The strips
     /// cannot take the touch then — they sit in the live window,
@@ -493,7 +479,6 @@ final class HomeNativeZoomMirror {
                 claimedPinch = nil
                 (driver.view ?? installedWindow)?.removeGestureRecognizer(driver)
                 driver.prepareForNewPresentation()
-                driver.isTrackingEnabled = edgeInteractionEnabled
                 driver.holdSupported = onEdgeInteractionHeld != nil
                 driver.diagnosticLabel = diagnosticLabel
                 driver.acceptsWindowEdges = entranceInProgress
@@ -534,7 +519,6 @@ final class HomeNativeZoomMirror {
         gesture.name = AppsSectionIndexEdge.driverRecognizerName
         gestureDelegate.boundSystemPans = boundSystemPans
         gesture.delegate = gestureDelegate
-        gesture.isTrackingEnabled = edgeInteractionEnabled
         gesture.diagnosticLabel = diagnosticLabel
         gesture.acceptsWindowEdges = entranceInProgress
         if guest {
@@ -578,7 +562,6 @@ final class HomeNativeZoomMirror {
             guard !self.isInstalledFlag else { return }
             self.attempt(in: window)
             if !self.isInstalledFlag {
-                LCNavLog("[LCNav] edge touch: no system pinch dismissal found in window; release fallback armed")
             }
         }
         gesture.onTouchIntent = { [weak self] in self?.onEdgeTouchIntent?() }
@@ -684,9 +667,6 @@ final class HomeNativeZoomMirror {
     func resetForNewPresentation(previous: UIViewController,
                                  next: UIViewController) {
         presentationGeneration += 1
-        let residuals = driver.map {
-            "holdConsumed=\($0.holdConsumed) holdArmed=\($0.holdArmed) begun=\($0.hasBegun) springBack=\($0.springBackInFlight) pinchTargets=\($0.pinchTargetsInstalled)"
-        } ?? "no driver"
         boundSystemPans.removeAllObjects()
         // The settled/entrance flags are the guest owner's to
         // drive cover by cover; only a built-in screen, which
@@ -695,7 +675,6 @@ final class HomeNativeZoomMirror {
             presentationHasSettled = false
             entranceInProgress = false
         }
-        didLogRefusedStalePinch = false
         didArmTransitionCompletion = false
         attemptDeferredUntilTouchEnds = false
         if let driver {
@@ -710,7 +689,6 @@ final class HomeNativeZoomMirror {
             // or against the last presentation, must not
             // leave this one tracking, dwelling or logging
             // by the last one's answers.
-            driver.isTrackingEnabled = edgeInteractionEnabled
             driver.holdSupported = onEdgeInteractionHeld != nil
             driver.diagnosticLabel = diagnosticLabel
             driver.acceptsWindowEdges = entranceInProgress
@@ -944,7 +922,6 @@ final class HomeNativeZoomMirror {
                 driver.cancelDwell()
                 (driver.view ?? installedWindow)?.removeGestureRecognizer(driver)
                 driver.prepareForNewPresentation()
-                driver.isTrackingEnabled = edgeInteractionEnabled
                 driver.holdSupported = onEdgeInteractionHeld != nil
                 driver.diagnosticLabel = diagnosticLabel
                 driver.acceptsWindowEdges = entranceInProgress
@@ -984,12 +961,6 @@ final class HomeNativeZoomMirror {
         guard entranceMayCopyUnready
                 || (source.state == .possible && source.isEnabled) else {
             attemptDeferredUntilTouchEnds = true
-            if !didLogRefusedStalePinch {
-                didLogRefusedStalePinch = true
-                LCNavLog("[LCNav] pinch scan refused a driving/disabled dismissal: state=%d enabled=%@ label=%@",
-                         source.state.rawValue,
-                         source.isEnabled ? "yes" : "no", diagnosticLabel)
-            }
             restoreBuiltInDriverForTouchDown(in: window)
             return
         }
@@ -1010,12 +981,6 @@ final class HomeNativeZoomMirror {
         if Self.isSpentOrClaimed(source, pairs: pairs)
             || (source.view != nil && source.view !== window
                 && source.view?.window !== window) {
-            if !didLogRefusedStalePinch {
-                didLogRefusedStalePinch = true
-                LCNavLog("[LCNav] pinch scan refused a spent dismissal: source on %@ label=%@",
-                         source.view.map { NSStringFromClass(type(of: $0)) } ?? "none",
-                         diagnosticLabel)
-            }
             restoreBuiltInDriverForTouchDown(in: window)
             return
         }
@@ -1047,13 +1012,6 @@ final class HomeNativeZoomMirror {
            sourceView !== window,
            !presentedView.isDescendant(of: sourceView),
            !sourceView.isDescendant(of: presentedView) {
-            if !didLogRefusedStalePinch {
-                didLogRefusedStalePinch = true
-                LCNavLog("[LCNav] pinch scan refused a stale dismissal: source on %@, presented %@ label=%@",
-                         NSStringFromClass(type(of: sourceView)),
-                         NSStringFromClass(type(of: presentedView)),
-                         diagnosticLabel)
-            }
             restoreBuiltInDriverForTouchDown(in: window)
             return
         }
@@ -1116,16 +1074,6 @@ final class HomeNativeZoomMirror {
         installedWindow = window
         isInstalledFlag = true
         attemptDeferredUntilTouchEnds = false
-        // The entrance attach, said in so many words: a
-        // device log separates "targets joined during the
-        // opening, edge live from the first frame" from
-        // the dead opening, where this line only ever
-        // landed behind the finish's settled scan.
-        if entranceInProgress {
-            LCNavLog("[LCNav] pinch dismissal attached during entrance: enabled=%@ state=%d label=%@",
-                     source.isEnabled ? "yes" : "no",
-                     source.state.rawValue, diagnosticLabel)
-        }
         onDismissalAttached?()
         if strips.isEmpty { Self.active = self }
 
@@ -1136,8 +1084,8 @@ final class HomeNativeZoomMirror {
     /// Self-checked here, at the settle, never assumed:
     /// a healthy driver on the window with its claimed
     /// dismissal unspent and in the window is simply
-    /// re-armed (tracking said again, coordinate view
-    /// re-named); anything short -- driver off the
+    /// re-armed (coordinate view re-named); anything
+    /// short -- driver off the
     /// window, targets gone, dismissal spent or detached
     /// -- drops the installed flag and attaches afresh
     /// through the ordinary scan, whose claimed/spent
@@ -1163,10 +1111,10 @@ final class HomeNativeZoomMirror {
     }
 
     func remove(detachingStrips: Bool = true) {
+        LCOpLog("recognizer.unbind", "bound=\(boundSystemPans.count) driver=\(driver != nil)")
         boundSystemPans.removeAllObjects()
         presentationHasSettled = false
         entranceInProgress = false
-        didLogRefusedStalePinch = false
         didArmTransitionCompletion = false
         attemptDeferredUntilTouchEnds = false
         // The driver always goes, teardown or window change alike: it is

@@ -30,6 +30,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 #pragma mark - Close / minimize / maximize
 
 - (void)closeWindow {
+    LCOpLogF(@"app.close.red", @"maximized=%@ uuid=%@", self.isMaximized ? @"yes" : @"no", self.dataUUID);
     // The red dot, decided once: dead from this breath
     // (lc_isDead), so a second tap, a dock tap or a menu
     // row during the fade below asks for nothing, and the
@@ -209,6 +210,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 }
 
 - (void)minimizeWindow {
+    LCOpLogF(@"app.minimize.yellow", @"maximized=%@ coverStanding=%@ quickBar=%@ uuid=%@", self.isMaximized ? @"yes" : @"no", self.zoomSnapshotVC ? @"yes" : @"no", [MultitaskDockManager shared].isQuickBarEnabled ? @"on" : @"off", self.dataUUID);
     // The capsule's state is the reopen's to set (expanded,
     // at the one reopen door); nothing shrinks it unseen.
     [self hideSnapPreview];
@@ -249,7 +251,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             // conflict whole.
             __weak typeof(self) weakSelf = self;
             [self lc_dismissZoomAnimated:NO goesHome:NO completion:^{
-                [weakSelf lc_minimizeWindowNow];
+                [weakSelf lc_minimizeWindowWhenOnStage:0];
             }];
             return;
         }
@@ -257,6 +259,36 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         return;
     }
     [self lc_minimizeWindowNow];
+}
+
+/// The quick-bar minimize's flight, started only once
+/// the stage stands in a window again. The first open
+/// carries the zoom cover: dismissing it unanimated
+/// takes the stage out of the window with the cover,
+/// and the down-swap's shield wait gives up at its
+/// deadline if SwiftUI has not removed the cover by
+/// then -- the completion then flew the live window
+/// while its host stood in no window, the animation
+/// ran unseen under the cover, and the window simply
+/// hid: first shrink into the bar had no animation,
+/// every later one (no cover standing) did. Waiting
+/// for the stage's return, bounded, puts the flight
+/// on the glass. Later shrinks find the stage already
+/// in the window and fly in the same breath, exactly
+/// as before. A window reopened or already flying
+/// meanwhile is left whole.
+- (void)lc_minimizeWindowWhenOnStage:(NSUInteger)attempt {
+    if (self.view.hidden || self.isMinimizing) return;
+    if (self.view.window || attempt >= 60) {
+        if (attempt > 0) {
+        }
+        [self lc_minimizeWindowNow];
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf lc_minimizeWindowWhenOnStage:attempt + 1];
+    });
 }
 
 - (void)lc_minimizeWindowNow {
@@ -356,13 +388,38 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             if (!strongSelf || strongSelf.lc_genieGeneration != generation
                     || !strongSelf.isMinimizing) return;
             strongSelf.isMinimizing = NO;
-            [strongSelf hideInDock];
+            LCOpLogF(@"dock.flyIn.landed", @"maximized=%@ uuid=%@", strongSelf.isMaximized ? @"yes" : @"no", strongSelf.dataUUID);
+            // The landing frame itself only hides and
+            // puts the model values back. hideInDock's
+            // bookkeeping -- guest-use stamp and cap
+            // schedule, orientation restore, open-settled
+            // report, status-bar fix with its visibility
+            // refresh -- runs a runloop later, not
+            // stacked on the frame the picture lands in
+            // the icon beside the desktop's own update:
+            // that stack was the pause after landing.
+            // Guarded by the window still standing
+            // hidden: a reopen inside that runloop owns
+            // the window again and the bookkeeping is
+            // its own door's to run.
+            strongSelf.view.hidden = YES;
             strongSelf.view.transform = CGAffineTransformIdentity;
             strongSelf.view.alpha = 1;
             strongSelf.view.frame = windowRect;
             if (strongSelf.snapSlot != 0) {
                 [strongSelf refreshSplitDivider];
             }
+            NSUInteger landedGeneration = generation;
+            __weak typeof(strongSelf) weakLanded = strongSelf;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                typeof(strongSelf) landedSelf = weakLanded;
+                if (!landedSelf || !landedSelf.view.hidden
+                        || landedSelf.isMinimizing
+                        || landedSelf.lc_genieGeneration != landedGeneration) {
+                    return;
+                }
+                [landedSelf hideInDock];
+            });
         };
         // Not the system's .zoom, on any of these paths: that
         // transition maps a whole full-screen cover onto the
@@ -404,10 +461,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // into the Dock: it shrinks as it sets off, follows
         // into the icon, and fades there -- the trip
         // lc_growLiveWindowFromRect: reverses.
-        LCNavLogF(@"[LCTime] dockShrink start maximized=%@ icon=%.0f,%.0f %.0fx%.0f uuid=%@",
-                  self.isMaximized ? @"yes" : @"no",
-                  icon.origin.x, icon.origin.y,
-                  icon.size.width, icon.size.height, self.dataUUID);
+        LCOpLogF(@"dock.flyIn.start", @"maximized=%@ uuid=%@", self.isMaximized ? @"yes" : @"no", self.dataUUID);
         CGFloat scale = [self scaleIntoRect:icon];
         [UIView animateWithDuration:LCDockAnimationDuration delay:0
                             options:UIViewAnimationOptionCurveEaseInOut
@@ -722,6 +776,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 }
 
 - (void)restoreFromDock {
+    LCOpLogF(@"dock.flyOut.start", @"maximized=%@ hidden=%@ quickBar=%@ uuid=%@", self.isMaximized ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no", [MultitaskDockManager shared].isQuickBarEnabled ? @"on" : @"off", self.dataUUID);
     // Under a foreground hold for the whole trip back --
     // fade, genie or grow -- released half a second past
     // its landing: the guest redraws as it comes front,
@@ -776,16 +831,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         ? [self lc_crossPageGenieRectInHost:hostView] : CGRectNull;
     BOOL crossPage = !CGRectIsNull(crossPageRect);
     if (crossPage) icon = crossPageRect;
-    LCNavLogF(@"[LCTime] dockRestore entry hidden=%@ alpha=%.2f maximized=%@ stashed=%@ quickBar=%@ icon=%@ reduceMotion=%@ uuid=%@",
-              self.view.hidden ? @"yes" : @"no", self.view.alpha,
-              self.isMaximized ? @"yes" : @"no",
-              self.isStashed ? @"yes" : @"no",
-              [MultitaskDockManager shared].isQuickBarEnabled ? @"on" : @"off",
-              CGRectIsNull(icon) ? @"null"
-                  : [NSString stringWithFormat:@"%.0f,%.0f %.0fx%.0f",
-                        icon.origin.x, icon.origin.y,
-                        icon.size.width, icon.size.height],
-              reduceMotion ? @"yes" : @"no", self.dataUUID);
     UIViewAnimationOptions options = UIViewAnimationOptionAllowUserInteraction;
     if (CGRectIsNull(icon) || reduceMotion) {
         // With nowhere showing to come from, or with Reduce Motion on, it
@@ -843,10 +888,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         self.view.alpha = 1;
         self.view.hidden = NO;
         __weak typeof(self) weakSelf = self;
-        LCNavLogF(@"[LCNav] small genie restore crossPage=%@ snap=%ld source=%.0f,%.0f %.0fx%.0f fade=%.2f uuid=%@",
-                  crossPage ? @"yes" : @"no", (long)self.snapSlot,
-                  icon.origin.x, icon.origin.y, icon.size.width, icon.size.height,
-                  crossPage ? LCGenieCrossPageFadeShare : LCGenieIconFadeShare, self.dataUUID);
         [self lc_animateGeniePicture:self.view
                           windowRect:windowRect
                             iconRect:icon
@@ -898,13 +939,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // A maximized or stashed window has no genie trip:
         // the live window still grows from that same empty rect
         // rather than from a slot on this page that is not its.
-        LCNavLogF(@"[LCNav] small restore crossPage=yes no picture, growing from %.0f,%.0f uuid=%@",
-                  icon.origin.x, icon.origin.y, self.dataUUID);
     }
-    LCNavLogF(@"[LCTime] dockRestore grow maximized=%@ icon=%.0f,%.0f %.0fx%.0f uuid=%@",
-              self.isMaximized ? @"yes" : @"no",
-              icon.origin.x, icon.origin.y, icon.size.width, icon.size.height,
-              self.dataUUID);
     [self lc_growLiveWindowFromRect:icon];
     // The grow's landing is its animation's end; the hold
     // lifts half a second past it.
@@ -952,10 +987,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     // animation runs the trip's full length, so its
     // completion is the landing itself, where the alpha
     // animation's would report a third of the way in.
-    LCNavLogF(@"[LCTime] dockGrow start center=%.0f,%.0f->%.0f,%.0f scale=%.3f maximized=%@ uuid=%@",
-              CGRectGetMidX(icon), CGRectGetMidY(icon),
-              center.x, center.y, scale,
-              self.isMaximized ? @"yes" : @"no", self.dataUUID);
     __weak typeof(self) weakSelf = self;
     [UIView animateWithDuration:LCDockAnimationDuration delay:0
                         options:UIViewAnimationOptionAllowUserInteraction
@@ -963,8 +994,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
                      animations:^{
         self.view.center = center;
     } completion:^(BOOL finished) {
-        LCNavLogF(@"[LCTime] dockGrow landed finished=%@ uuid=%@",
-                  finished ? @"yes" : @"no", weakSelf.dataUUID);
         // Grown out of its icon: the landing a plain open
         // settles by, reported like the fade above -- and
         // only where it landed, for the same reason. Cut
@@ -1196,35 +1225,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     } else if (!self.view.hidden && self.view.alpha >= 0.1) {
         skip = @"visible";
     }
-    // A background window about to open maximized holds
-    // its capsule at alpha 0 for the entrance, as a
-    // first launch does in init and #267 did by
-    // hiding the whole window: standing under the
-    // cover's picture it showed in, out and in again.
-    // Taken at this funnel's exits below, after its
-    // own visibility pass, so that pass cannot end
-    // the hold before the open door is even reached;
-    // the landing's pass ends it (updateLightsVisibility).
-    // A card's open is not this funnel's to change --
-    // its growth is the entrance -- and a visible
-    // window's capsule already stands showing.
-    // The capsule stands resident through a maximized
-    // entrance, user-decided: holding it to the landing
-    // read as the window not being ready -- the first
-    // edge swipe waited for the lights. It may show,
-    // hide under the picture and show again; fluency
-    // outranks the single showing.
-    BOOL holdLightsForOpen = NO;
     if (skip || settingMaximized == rememberedMaximized) {
-        LCNavLogF(@"[LCNav] reopen form decision source=%@ setting=%@ remembered=%@ final=%@ skip=%@ uuid=%@",
-                  source ?: @"unknown",
-                  settingMaximized ? @"maximized" : @"small",
-                  rememberedMaximized ? @"maximized" : @"small",
-                  rememberedMaximized ? @"maximized" : @"small",
-                  skip ?: @"none", self.dataUUID);
-        if (holdLightsForOpen) {
-            [self lc_holdLightsForFlight];
-        }
         return;
     }
     // Unseen, so no animation: the frame, the chrome and the
@@ -1288,15 +1289,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     [self layoutTrafficLightsAnimated:NO];
     [self updateLightsVisibility];
     [self refreshSplitDivider];
-    LCNavLogF(@"[LCNav] reopen form decision source=%@ setting=%@ remembered=%@ final=%@ skip=none uuid=%@",
-              source ?: @"unknown",
-              settingMaximized ? @"maximized" : @"small",
-              rememberedMaximized ? @"maximized" : @"small",
-              settingMaximized ? @"maximized" : @"small",
-              self.dataUUID);
-    if (holdLightsForOpen) {
-        [self lc_holdLightsForFlight];
-    }
 }
 
 /// A picture of the window where it is, with its corners and shadow, to go
@@ -1355,7 +1347,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
 // spent arming a cover. Shrinking dismisses the cover first
 // and animates the live window on the stage.
 - (void)maximizeWindow {
-    LCNavLogF(@"[LCTime] maximizeWindow call maximized=%@ cover=%@ hidden=%@ lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", self.isMaximized ? @"yes" : @"no", self.zoomSnapshotVC ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
+    LCOpLogF(@"window.switch.maximizeToggle", @"maximized=%@ cover=%@ uuid=%@", self.isMaximized ? @"yes" : @"no", self.zoomSnapshotVC ? @"yes" : @"no", self.dataUUID);
     // Standing foreground hold from the entry, either way,
     // released 0.5s after landing: the resize/cover-swap
     // diff the hosting controller answers with is forced
@@ -1419,7 +1411,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // from layoutIfNeeded inside the animation block, so the
         // guest's frame animates with the window's.
         self.appSceneVC.shouldSkipDebounceOnce = YES;
-        LCNavLogF(@"[LCTime] swapAnim begin maxToSmall frame=%@ lightsAlpha=%.2f lightsHidden=%@", NSStringFromCGRect(newFrame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
         [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
             self.view.frame = newFrame;
             self.view.layer.borderWidth = 1;
@@ -1437,7 +1428,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             [self.view layoutIfNeeded];
             [self layoutTrafficLightsAnimated:NO];
         } completion:^(BOOL finished) {
-            LCNavLogF(@"[LCTime] swapAnim end maxToSmall finished=%@ frame=%@ lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", finished ? @"yes" : @"no", NSStringFromCGRect(self.view.frame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
             [self lc_releaseStandingForegroundHold:holdGeneration
                                        afterDelay:0.5];
             // Reversed mid-flight: the successor transition
@@ -1500,7 +1490,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // never a debounced jump 50ms into it.
         self.appSceneVC.shouldSkipDebounceOnce = YES;
         __weak typeof(self) weakSelf = self;
-        LCNavLogF(@"[LCTime] swapAnim begin smallToMax frame=%@ lightsAlpha=%.2f lightsHidden=%@", NSStringFromCGRect(newFrame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
         [UIView animateWithDuration:LCWindowTransitionDuration delay:0 options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState animations:^{
             // The frame written here, by the travel itself:
             // the settings push below answers the safe area
@@ -1519,7 +1508,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             [self.view layoutIfNeeded];
             [self layoutTrafficLightsAnimated:NO];
         } completion:^(BOOL finished) {
-            LCNavLogF(@"[LCTime] swapAnim end smallToMax finished=%@ frame=%@ lightsAlpha=%.2f lightsHidden=%@ lightsFrame=%@", finished ? @"yes" : @"no", NSStringFromCGRect(self.view.frame), self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
             [self lc_releaseStandingForegroundHold:holdGeneration
                                        afterDelay:0.5];
             // Reversed mid-flight: the successor transition

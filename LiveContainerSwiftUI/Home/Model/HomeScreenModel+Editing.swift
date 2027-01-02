@@ -183,12 +183,6 @@ extension HomeScreenModel {
             // when edit mode actually started, and when the container the
             // old code waited for really left -- the difference is exactly
             // the slowness that was reported.
-            LCNavLog("[LCNav] edit-after-menu: editing at %dms, jiggle ramp %.2fs, container %@, pressed icon %@ held level until now and ramping from level, menu actions released at %dms",
-                     editingAt, HomeDesign.jiggleRampDuration,
-                     containerGoneAt.map { "gone at \($0)ms" }
-                         ?? (container == nil ? "not found" : "still in window at the cap"),
-                     item?.id ?? "unknown",
-                     Int((CACurrentMediaTime() - tappedAt) * 1000))
         }
     }
 

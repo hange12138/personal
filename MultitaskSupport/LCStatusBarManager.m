@@ -133,9 +133,6 @@ static BOOL LCStatusBarViewControllerRoute = NO;
         method_exchangeImplementations(system, ours);
         LCStatusBarViewControllerRoute = YES;
     }
-    LCNavLogF(@"[LCNav] status bar switcher route: %@",
-              LCStatusBarViewControllerRoute ? @"view controller fade"
-                                             : @"private override fallback");
 }
 
 + (void)lc_setSwitcherStatusBarHidden:(BOOL)hidden fadeDuration:(NSTimeInterval)duration {
@@ -186,8 +183,6 @@ static BOOL LCStatusBarViewControllerRoute = NO;
     } else {
         update();
     }
-    LCNavLogF(@"[LCNav] status bar switcher claim: %@ over %.2fs",
-              hidden ? @"hidden" : @"shown", duration);
 }
 
 /// The private scene-wide override: the per-app fix's claim, and

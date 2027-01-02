@@ -293,9 +293,6 @@ extension HomeNativeZoomMirror {
               !boundSystemPans.contains(pan) else { return }
         boundSystemPans.add(pan)
         pan.require(toFail: driver)
-        LCNavLog("[LCNav] native left edge pan bound to driver class=%@ view=%@",
-              NSStringFromClass(type(of: pan)),
-              pan.view.map { NSStringFromClass(type(of: $0)) } ?? "nil")
     }
 
     /// Guest path only: the system's zoom dismissal pans, all of them,
@@ -365,9 +362,8 @@ extension HomeNativeZoomMirror {
                     + " enabled=\(recognizer.isEnabled)"
                     + " targets=\(targets.isEmpty ? "none" : targets)]"
             }
-            LCNavLog("[LCNav] zoom pans bound to driver ancestors=%d newlyBound=%d: %@",
-                     ancestors.count, matched.count, entries.joined(separator: " | "))
         }
+        LCOpLog("recognizer.bind", "newly=\(matched.count) bound=\(boundSystemPans.count + matched.count) ancestors=\(ancestors.count)")
         for recognizer in matched {
             boundSystemPans.add(recognizer)
             if !strips.isEmpty,
@@ -509,11 +505,6 @@ enum SystemZoomDismissal {
                 where matches(recognizer) && !refusing(recognizer) {
                     if LCSharedUtils.diagnosticLogEnabled() {
                         let found = names(recognizer)
-                        LCNavLog("[LCNav] pinch scan hit pass=%@ tier=%d class=%@ targets=%@ view=%@ enabled=%@",
-                              pass, index, NSStringFromClass(type(of: recognizer)),
-                              found.pairs.map { "\($0.targetClass).\($0.selector)" }.joined(separator: ","),
-                              recognizer.view.map { NSStringFromClass(type(of: $0)) } ?? "nil",
-                              recognizer.isEnabled ? "yes" : "no")
                     }
                     return recognizer
                 }
@@ -581,9 +572,6 @@ enum SystemZoomDismissal {
         // counting a wider one walked it, whole, to write
         // a log line about finding nothing.
         if LCSharedUtils.diagnosticLogEnabled() {
-            LCNavLog("[LCNav] pinch scan: nothing among %d recognizers",
-                  (0...max(exactTiers.upperBound, looseTiers.upperBound))
-                    .reduce(0) { $0 + tier($1).count })
         }
         return nil
     }

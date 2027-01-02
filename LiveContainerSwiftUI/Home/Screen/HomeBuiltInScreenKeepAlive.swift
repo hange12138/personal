@@ -210,10 +210,6 @@ enum HomeBuiltInScreenKeepAlive {
         let entry = nextEntry
         nextEntry = "icon"
         if let kept = controllers[id] {
-            LCNavLog("[LCNav] keepalive reused id=%@ entry=%@ navDepth=%d parent=%@",
-                     id, entry, navigationController(of: kept)?.viewControllers.count ?? -1,
-                     swiftUIGraphOwner.owns(kept) ? "graph-owner"
-                         : kept.parent == nil ? "NONE" : "cover")
             return kept
         }
         let made = UIHostingController(rootView: root)
@@ -240,9 +236,6 @@ enum HomeBuiltInScreenKeepAlive {
         made.view.layoutIfNeeded()
         controllers[id] = made
         firstPushLogged.remove(id)
-        LCNavLog("[LCNav] keepalive created id=%@ entry=%@ primed=%.0fx%.0f navDepth=%d",
-                 id, entry, made.view.frame.width, made.view.frame.height,
-                 navigationController(of: made)?.viewControllers.count ?? -1)
         return made
     }
 
@@ -277,7 +270,6 @@ enum HomeBuiltInScreenKeepAlive {
         kept.willMove(toParent: nil)
         kept.view.removeFromSuperview()
         kept.removeFromParent()
-        LCNavLog("[LCNav] keepalive reset id=%@: card swiped away, screen and stack dropped whole", id)
     }
 
     /// Whether the kept screen for `id` stands in this
@@ -350,8 +342,6 @@ enum HomeBuiltInScreenKeepAlive {
     /// goes where the hand asked.
     static func transferToGraphOwner(id: String, from container: UIViewController) {
         guard let kept = controllers[id], kept.parent === container else {
-            LCNavLog("[LCNav] keepalive graph-owner transfer skipped id=%@: "
-                     + "not this cover's screen any more", id)
             return
         }
         // A cover taken down without a will-disappear (the
@@ -379,8 +369,6 @@ enum HomeBuiltInScreenKeepAlive {
         pendingScrollRestore[id] = nil
         pendingScrollArmedAt[id] = nil
         swiftUIGraphOwner.takeOwnership(of: kept)
-        LCNavLog("[LCNav] keepalive graph-owned id=%@ navDepth=%d",
-                 id, navigationController(of: kept)?.viewControllers.count ?? -1)
     }
 
     /// The cover started arriving (`viewWillAppear`): the
@@ -444,14 +432,6 @@ enum HomeBuiltInScreenKeepAlive {
               let kept = controllers[id] else { return }
         arrivedAt[id] = Date()
         let nav = navigationController(of: kept)
-        LCNavLog("[LCNav] keepalive settled id=%@ at=+%.2fs navDepth=%d navInWindow=%@ coordinator=%@ atRest=%@ animations=%@ size=%.0fx%.0f",
-                 id, secondsSinceArrivalStart(id: id),
-                 nav?.viewControllers.count ?? -1,
-                 nav?.viewIfLoaded?.window != nil ? "yes" : "NO",
-                 container.transitionCoordinator != nil ? "standing" : "none",
-                 coverAtRest(id: id) ? "yes" : "NO",
-                 UIView.areAnimationsEnabled ? "on" : "OFF",
-                 kept.view.frame.width, kept.view.frame.height)
     }
 
     /// The first page pushed after a screen's birth, logged once
@@ -467,16 +447,8 @@ enum HomeBuiltInScreenKeepAlive {
         let written = Date()
         let sinceArrival = arrivedAt[id].map { written.timeIntervalSince($0) } ?? -1
         let nav = controllers[id].flatMap { navigationController(of: $0) }
-        LCNavLog("[LCNav] keepalive first push id=%@ sinceArrival=%.2fs navDepth=%d navInWindow=%@ animations=%@",
-                 id, sinceArrival, nav?.viewControllers.count ?? -1,
-                 nav?.viewIfLoaded?.window != nil ? "yes" : "NO",
-                 UIView.areAnimationsEnabled ? "on" : "OFF")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
             let nav = controllers[id].flatMap { navigationController(of: $0) }
-            LCNavLog("[LCNav] keepalive first push +%.0fms id=%@ navDepth=%d coordinator=%@",
-                     Date().timeIntervalSince(written) * 1000, id,
-                     nav?.viewControllers.count ?? -1,
-                     nav?.transitionCoordinator != nil ? "RUNNING" : "none")
         }
     }
 
@@ -592,8 +564,6 @@ enum HomeBuiltInScreenKeepAlive {
         scrollCapturedThisLeaving.insert(id)
         for page in scrollPages(id: id) {
             guard let scroll = scrollView(id: id, index: page.index) else {
-                LCNavLog("[LCNav] keepalive scroll capture id=%@ page=%@ NO scroll view found",
-                         id, page.label)
                 continue
             }
             let distance = scroll.contentOffset.y + scroll.adjustedContentInset.top
@@ -610,8 +580,6 @@ enum HomeBuiltInScreenKeepAlive {
             if pendingScrollRestore[id]?.contains(page.key) == true,
                let kept = keptScrollOffsets[id]?[page.key],
                distance < kept - 0.5 {
-                LCNavLog("[LCNav] keepalive scroll capture id=%@ page=%@ kept=%.0f over standing=%.0f: restore still owed",
-                         id, page.label, kept, distance)
                 continue
             }
             if distance > 0.5 {
@@ -619,8 +587,6 @@ enum HomeBuiltInScreenKeepAlive {
             } else {
                 keptScrollOffsets[id]?[page.key] = nil
             }
-            LCNavLog("[LCNav] keepalive scroll captured id=%@ page=%@ distance=%.0f content=%.0f",
-                     id, page.label, distance, scroll.contentSize.height)
         }
     }
 
@@ -678,7 +644,6 @@ enum HomeBuiltInScreenKeepAlive {
            Date().timeIntervalSince(armedAt) > 4 {
             pendingScrollRestore[id] = nil
             pendingScrollArmedAt[id] = nil
-            LCNavLog("[LCNav] keepalive scroll restore id=%@: dropped, arrival past its bound", id)
             return
         }
         isApplyingScrollRestore = true
@@ -703,8 +668,6 @@ enum HomeBuiltInScreenKeepAlive {
             // The hand grabbed it mid-arrival: theirs, from here.
             if scroll.isTracking || scroll.isDragging {
                 pendingScrollRestore[id]?.remove(page.key)
-                LCNavLog("[LCNav] keepalive scroll restore id=%@ page=%@ dropped: the hand has it",
-                         id, page.label)
                 continue
             }
             let inset = scroll.adjustedContentInset
@@ -733,9 +696,6 @@ enum HomeBuiltInScreenKeepAlive {
             }
             if scrollRestoreLogged[id]?.contains(page.key) != true {
                 scrollRestoreLogged[id, default: []].insert(page.key)
-                LCNavLog("[LCNav] keepalive scroll restored id=%@ page=%@ distance=%.0f kept=%.0f content=%.0f inWindow=%@",
-                         id, page.label, wanted, kept, scroll.contentSize.height,
-                         scroll.window != nil ? "yes" : "no")
             }
         }
     }
@@ -765,11 +725,6 @@ enum HomeBuiltInScreenKeepAlive {
         }
         for page in scrollPages(id: id) where owed.contains(page.key) {
             let scroll = scrollView(id: id, index: page.index)
-            LCNavLog("[LCNav] keepalive scroll settled id=%@ page=%@ kept=%.0f standing=%.0f content=%.0f stillOwed=%@",
-                     id, page.label, keptScrollOffsets[id]?[page.key] ?? -1,
-                     scroll.map { $0.contentOffset.y + $0.adjustedContentInset.top } ?? -1,
-                     scroll?.contentSize.height ?? -1,
-                     pendingScrollRestore[id]?.contains(page.key) == true ? "yes" : "no")
         }
         if pendingScrollRestore[id]?.isEmpty == true {
             pendingScrollRestore[id] = nil
@@ -786,11 +741,6 @@ enum HomeBuiltInScreenKeepAlive {
     /// are those two, so it was unreachable code holding whole
     /// page controllers in memory between covers for nothing.
     private static func noteOpening(id: String) {
-        LCNavLog("[LCNav] keepalive %@ opening on path=%@ navDepth=%d", id,
-                 id == "settings" ? SettingsNavigationStore.shared.describedPath
-                     : id == "sources" ? SourcesNavigationStore.shared.describedPlace
-                     : "-",
-                 controllers[id].flatMap { navigationController(of: $0) }?.viewControllers.count ?? -1)
     }
 
     /// The screen's own navigation controller: the first in its
@@ -998,9 +948,6 @@ private final class HomeBuiltInContainerViewController: UIViewController {
         // is a transition already over, whatever a completion
         // still in flight may say after.
         registerTransitionIfNeeded()
-        LCNavLog("[LCNav] keepalive didAppear id=%@ coordinator=%@ pending=%@ animated=%@",
-                 id, coverCoordinator != nil ? "standing" : "none",
-                 transitionPending ? "yes" : "no", animated ? "yes" : "no")
         if coverCoordinator == nil { transitionPending = false }
         HomeBuiltInScreenKeepAlive.applyScrollRestore(id: id)
         settleIfReady()
@@ -1029,9 +976,6 @@ private final class HomeBuiltInContainerViewController: UIViewController {
         transitionPending = coordinator.animate(alongsideTransition: nil) { [weak self] context in
             guard let self else { return }
             self.transitionPending = false
-            LCNavLog("[LCNav] keepalive transition finished id=%@ cancelled=%@ appeared=%@",
-                     self.id, context.isCancelled ? "yes" : "no",
-                     self.hasAppeared ? "yes" : "no")
             self.settleIfReady()
         }
     }
@@ -1088,12 +1032,6 @@ private final class HomeBuiltInContainerViewController: UIViewController {
         // The freeze's whole length, arrival to unfreeze,
         // one line per open: the number a laggy second
         // level is read against.
-        LCNavLog("[LCNav] keepalive unfreeze id=%@ freezeMs=%.0f settleWaitMs=%.0f atRest=%@%@",
-                 id,
-                 HomeBuiltInScreenKeepAlive.secondsSinceArrivalStart(id: id) * 1000,
-                 waited * 1000,
-                 atRest ? "yes" : "NO",
-                 waited >= 0.25 ? " CAP" : "")
         view.layoutIfNeeded()
         // The scroll's last answer, before the unfreeze below
         // can replay a queued push over it.
@@ -1137,7 +1075,6 @@ private final class HomeBuiltInContainerViewController: UIViewController {
             if id == "settings" { SettingsNavigationStore.shared.freeze() }
             if id == "sources" { SourcesNavigationStore.shared.freeze() }
         } else {
-            LCNavLog("[LCNav] keepalive willDisappear id=%@: screen already taken by a newer cover, leaving not answered here", id)
         }
         arrivalGeneration += 1
         hasAppeared = false

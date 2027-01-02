@@ -187,19 +187,15 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
     /// hide the source (the window is the app's own, to
     /// show and hide as it already does), and takes no
     /// touches (the card's gestures are the face's).
-    /// Also the zoom cover's live-entrance picture (see
-    /// `lc_openFullScreenWithZoomAnimated`): the same
-    /// mirror, stood over the adopted live window so
-    /// either surface covers the other's first frame.
+    /// The card's live mirror. (The zoom cover's
+    /// live-entrance portal was removed in build #31;
+    /// this door is the cards' alone now.)
     @objc(makeLivePictureWithSource:)
     static func makeLivePicture(source: UIView) -> UIView? {
         guard source.bounds.width >= 8, source.bounds.height >= 8 else {
-            LCNavLog("[LCNav] switcher card portal refused: source %.0fx%.0f",
-                     source.bounds.width, source.bounds.height)
             return nil
         }
         guard let portalClass = NSClassFromString("_UIPortalView") as? NSObject.Type else {
-            LCNavLog("[LCNav] switcher card portal refused: no _UIPortalView")
             return nil
         }
         let portal: UIView?
@@ -226,7 +222,6 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         guard let portal,
               portal.responds(to: NSSelectorFromString("sourceView")),
               portal.value(forKey: "sourceView") as? UIView === source else {
-            LCNavLog("[LCNav] switcher card portal refused: mirror did not stand")
             return nil
         }
         for key in ["hidesSourceView", "matchesPosition", "matchesTransform",
@@ -238,6 +233,8 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
         }
         portal.frame = CGRect(origin: .zero, size: source.bounds.size)
         portal.isUserInteractionEnabled = false
+        LCOpCounters.portalsCreated += 1
+        LCOpLog("portal.create", "source=\(Int(source.bounds.width))x\(Int(source.bounds.height))")
         return portal
     }
 
@@ -474,12 +471,10 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
                 growthPortal = nil
                 prestood.removeFromSuperview()
                 copy = prestood
-                LCNavLog("[LCTime] switcher growth portal prestood")
             } else {
                 guard let portal = Self.makeLivePicture(source: liveSourceView)
                 else { return nil }
                 copy = portal
-                LCNavLog("[LCTime] switcher growth portal fresh")
             }
         } else if picture.subviews.isEmpty,
            let bitmap = Self.sharedBitmap(of: picture) {
@@ -824,11 +819,6 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
                 // it where its own clone has not landed
                 // over the dark ground yet.
                 growthPortal = Self.makeLivePicture(source: source)
-                LCNavLog("[LCTime] switcher portal stood sourceInWindow=%@ sourceHidden=%@ sourceAlpha=%.2f growthPortal=%@",
-                         source.window != nil ? "yes" : "no",
-                         source.isHidden ? "yes" : "no",
-                         source.alpha,
-                         growthPortal != nil ? "yes" : "no")
             } else if picture == nil, let injected = entry.injectedPicture {
                 picture = injected
                 pictureSource = "injected"
@@ -894,10 +884,6 @@ final class HomeAppSwitcherCard: UIView, UIGestureRecognizerDelegate {
             self.picture = picture
         }
 
-        LCNavLog("[LCNav] switcher card picture: source=%@ id=%@ dataUUID=%@",
-                 pictureSource,
-                 builtInID ?? app?.appUUID ?? terminatedUUID ?? "-",
-                 decorated?.dataUUID ?? "-")
         // The picture stands by transform in the layout, and
         // adding it flags only its superview: ask for this
         // card's own layout in this same breath, or the

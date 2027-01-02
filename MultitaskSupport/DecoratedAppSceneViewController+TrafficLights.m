@@ -74,7 +74,6 @@
     // several times a landing, and each write invalidated
     // the capsule's glass backdrop behind it.
     if (self.lightsView.alpha == alpha) return;
-    LCNavLogF(@"[LCTime] lightsAlpha %.2f->%.2f hidden=%@ frame=%@", self.lightsView.alpha, alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame));
     self.lightsView.alpha = alpha;
 }
 
@@ -88,7 +87,6 @@
 /// layout's -- the capsule simply is not there until
 /// the window stands whole again.
 - (void)lc_holdLightsForFlight {
-    LCNavLogF(@"[LCTime] lightsHold begin alpha=%.2f hidden=%@", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
     // Lowered through the one writer first, then held:
     // from here its guard refuses every raise but the
     // release's.
@@ -111,7 +109,6 @@
 
 - (void)lc_releaseLightsAfterFlightAnimated:(BOOL)animated
                                    duration:(NSTimeInterval)duration {
-    LCNavLogF(@"[LCTime] lightsHold releaseCall animated=%@ held=%@ alpha=%.2f hidden=%@", animated ? @"yes" : @"no", self.lc_lightsHeldForFlight ? @"yes" : @"no", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no");
     if (!self.lc_lightsHeldForFlight) return;
     self.lc_lightsHeldForFlight = NO;
     CGFloat target = self.isStashed ? 0 : 1;
@@ -563,8 +560,6 @@
                 typeof(self) strongSelf = weakSelf;
                 if (!strongSelf || strongSelf.lightsMenuButton != anchor
                     || strongSelf.lightsMenuUp) return;
-                LCNavLogF(@"[LCNav] lights menu: anchor taken back, no menu stood maximized=%@",
-                          strongSelf.isMaximized ? @"yes" : @"no");
                 [strongSelf lowerLightsCapsuleFromMenuWithAnimator:nil];
                 [anchor removeFromSuperview];
                 strongSelf.lightsMenuButton = nil;
@@ -661,19 +656,6 @@
         // button, this line and a screenshot say which side
         // the system chose against what room, instead of the
         // next round guessing.
-        LCNavLogF(@"[LCNav] lights menu: control menu up %@, capsule %.0f,%.0f %.0fx%.0f scale %.2f grown %.0f..%.0f anchor %.0f,%.0f %.0fx%.0f inOwnView=%@ estimated %.0f roomBelow %.0f roomAbove %.0f safeTop %.0f maximized=%@ slot=%ld expanded=%@",
-                  menuBelow ? @"below" : @"above",
-                  capsule.origin.x, capsule.origin.y,
-                  capsule.size.width, capsule.size.height,
-                  liftScale, grownTop, grownBottom,
-                  anchor.origin.x, anchor.origin.y,
-                  anchor.size.width, anchor.size.height,
-                  anchorInOwnView ? @"yes" : @"no",
-                  estimated, roomBelow, roomAbove,
-                  strongSelf.lightsView.window.safeAreaInsets.top,
-                  strongSelf.isMaximized ? @"yes" : @"no",
-                  (long)strongSelf.snapSlot,
-                  strongSelf.lightsExpanded ? @"yes" : @"no");
         [strongSelf lightsMenuWillDisplay];
     };
     button.menuWillEnd = ^(id<UIContextMenuInteractionAnimating> animator) {
@@ -720,10 +702,6 @@
     // plain context-menu interaction's does. The anchor is
     // re-read then, so a press superseded meanwhile asks
     // for nothing.
-    LCNavLogF(@"[LCNav] lights menu: long press began maximized=%@ expanded=%@ anchorInOwnView=%@",
-              self.isMaximized ? @"yes" : @"no",
-              self.lightsExpanded ? @"yes" : @"no",
-              anchorInOwnView ? @"yes" : @"no");
     __weak typeof(self) weakAnchorSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         typeof(self) strongSelf = weakAnchorSelf;
@@ -836,7 +814,6 @@
             }
         } completion:nil];
     }
-    LCNavLogF(@"[LCNav] traffic press down index=%ld", (long)index);
 }
 
 // The finger slid out, lifted outside or was cancelled (the
@@ -1012,8 +989,6 @@
         // stands for this guest afterwards.
         [self closeWindow];
     } else if (index == 1) {
-        LCNavLogF(@"[LCNav] yellow dot tap maximized=%@ uuid=%@",
-                  self.isMaximized ? @"yes" : @"no", self.dataUUID);
         [self minimizeWindow];
     } else if (index == 2) {
         [self maximizeWindow];
@@ -1072,7 +1047,6 @@
 }
 
 - (void)lc_layoutTrafficLightsAnimated:(BOOL)animated {
-    LCNavLogF(@"[LCTime] lightsLayout animated=%@ alpha=%.2f hidden=%@ frame=%@ viewFrame=%@", animated ? @"yes" : @"no", self.lightsView.alpha, self.lightsView.hidden ? @"yes" : @"no", NSStringFromCGRect(self.lightsView.frame), NSStringFromCGRect(self.view.frame));
     if (!self.lightsView) return;
     BOOL expanded = self.lightsExpanded;
     CGSize capsuleSize = expanded ? CGSizeMake(80, 32) : CGSizeMake(41, 22);
@@ -1429,14 +1403,7 @@
 /// the time.
 - (void)updateLightsVisibility {
     BOOL suppressed = [self lc_lightsSuppressedForLandscape];
-    BOOL suppressionFlipped =
-        suppressed != self.lc_lightsLandscapeSuppressedApplied;
     self.lc_lightsLandscapeSuppressedApplied = suppressed;
-    if (suppressionFlipped) {
-        LCNavLogF(@"[LCNav] lights landscape suppression=%@ maximized=%@ slot=%ld",
-                  suppressed ? @"on, capsule down" : @"off, capsule back",
-                  self.isMaximized ? @"yes" : @"no", (long)self.snapSlot);
-    }
     if (self.isStashed) {
         // Tucked into a side: the handle stands where the controls
         // would sit; they come back with the window. A

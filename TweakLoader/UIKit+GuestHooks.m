@@ -59,7 +59,7 @@ static void LCPostWindowTouched(void) {
 // show up, as the navigation/tab controllers they are built on.
 
 
-/// [LCNav] lines into the host's Documents/LCNav.log (this process holds a
+/// [LCOp] lines into the host's Documents/LCNav.log (this process holds a
 /// bookmark for that one file), through LCSharedUtils looked up by name:
 /// TweakLoader links none of it. Off unless the user turned the
 /// diagnostic log on in Settings > Advanced, the host's rule: the
@@ -346,7 +346,7 @@ static void LCPublishGuestNavState(BOOL force) {
         lastState = state;
         notify_set_state(token, state);
         notify_post(LCGuestNavStateName());
-        LCGuestNavLog([NSString stringWithFormat:@"[LCNav] guest publish state=%llu (0 unknown, 1 root, 2 can-go-back) force=%d name=%s",
+        LCGuestNavLog([NSString stringWithFormat:@"[LCOp] guest publish state=%llu (0 unknown, 1 root, 2 can-go-back) force=%d name=%s",
                        state, force, LCGuestNavStateName()]);
     }
 }
@@ -428,7 +428,7 @@ static void LCPublishGuestOrientation(UIInterfaceOrientation orientation,
     notify_set_state(token, state);
     notify_post(LCGuestOrientationStateName());
     LCGuestNavLog([NSString stringWithFormat:
-        @"[LCNav] guest publish orientation=%ld mask=%lu source=%@ name=%s",
+        @"[LCOp] guest publish orientation=%ld mask=%lu source=%@ name=%s",
         (long)orientation, (unsigned long)mask, source,
         LCGuestOrientationStateName()]);
 }
@@ -483,7 +483,7 @@ static void LCNoteExplicitOrientationMask(UIInterfaceOrientationMask mask, NSStr
     } else {
         // Allowing everything is permission, not an ask.
         LCGuestNavLog([NSString stringWithFormat:
-            @"[LCNav] guest orientation ask ignored mask=%lu source=%@ (allows both)",
+            @"[LCOp] guest orientation ask ignored mask=%lu source=%@ (allows both)",
             (unsigned long)mask, source]);
     }
 }
@@ -1009,7 +1009,7 @@ static void LCGuestPublishGuestAudioPlaying(void) {
         notify_post(LCGuestAudioPlayingName());
     }
     LCGuestNavLog([NSString stringWithFormat:
-        @"[LCNav] guest publish audioPlaying=%llu name=%s",
+        @"[LCOp] guest publish audioPlaying=%llu name=%s",
         state, LCGuestAudioPlayingName()]);
 }
 
@@ -1052,7 +1052,7 @@ static void LCGuestPublishKeepScreenAwake(BOOL awake) {
         notify_post(LCGuestKeepScreenAwakeName());
     }
     LCGuestNavLog([NSString stringWithFormat:
-        @"[LCNav] guest publish keepScreenAwake=%llu name=%s",
+        @"[LCOp] guest publish keepScreenAwake=%llu name=%s",
         state, LCGuestKeepScreenAwakeName()]);
 }
 
@@ -1665,7 +1665,7 @@ static void LCGuestPauseVideoForMinimize(void) {
     }
     LCGuestPublishGuestAudioPlaying();
     LCGuestNavLog([NSString stringWithFormat:
-        @"[LCNav] guest minimized: paused %lu video player(s)",
+        @"[LCOp] guest minimized: paused %lu video player(s)",
         (unsigned long)paused]);
 }
 
@@ -1869,7 +1869,7 @@ static void LCGuestResumeVideoAfterMinimize(void) {
         if (paused.count > 0) {
             LCGuestPublishGuestAudioPlaying();
             LCGuestNavLog([NSString stringWithFormat:
-                @"[LCNav] guest minimized cleared: resumed %lu video player(s), %lu already playing",
+                @"[LCOp] guest minimized cleared: resumed %lu video player(s), %lu already playing",
                 (unsigned long)resumed, (unsigned long)already]);
         }
     });
@@ -1934,7 +1934,7 @@ static BOOL LCGuestRegisterMinimizedState(BOOL applyStanding) {
                     LCGuestApplyMinimizedState(state);
                 }
             }) != NOTIFY_STATUS_OK) {
-        LCGuestNavLog(@"[LCNav] guest minimized state: notify registration failed, will retry on becoming active");
+        LCGuestNavLog(@"[LCOp] guest minimized state: notify registration failed, will retry on becoming active");
         return NO;
     }
     @synchronized (LCGuestPauseLock()) {
@@ -3252,7 +3252,7 @@ static void LCInstallFBSSceneParametersOrientationHook(void) {
         UIInterfaceOrientationMask mask =
             [(UIWindowSceneGeometryPreferencesIOS *)preferences interfaceOrientations];
         LCGuestNavLog([NSString stringWithFormat:
-            @"[LCNav] guest geometry request mask=%lu", (unsigned long)mask]);
+            @"[LCOp] guest geometry request mask=%lu", (unsigned long)mask]);
         LCNoteExplicitOrientationMask(mask, @"requestGeometryUpdate");
     }
     [self hook_requestGeometryUpdateWithPreferences:preferences errorHandler:errorHandler];
@@ -3282,7 +3282,7 @@ static void LCInstallFBSSceneParametersOrientationHook(void) {
     }
     if (mask != 0) {
         LCGuestNavLog([NSString stringWithFormat:
-            @"[LCNav] guest forced device orientation=%ld mask=%lu",
+            @"[LCOp] guest forced device orientation=%ld mask=%lu",
             (long)orientation, (unsigned long)mask]);
         LCNoteExplicitOrientationMask(mask, @"setOrientation");
     }

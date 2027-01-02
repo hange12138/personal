@@ -585,9 +585,6 @@ final class HomeBuiltInCardSession {
         let image = renderer.image { _ in
             _ = view.drawHierarchy(in: view.bounds, afterScreenUpdates: false)
         }
-        LCNavLog("[LCNav] built-in capture id=%@ kind=%@ ms=%.1f picture=%@",
-                 id, label, (CACurrentMediaTime() - started) * 1000,
-                 image.size.width >= 8 ? "yes" : "MISSING")
         return image
     }
 
@@ -614,9 +611,6 @@ final class HomeBuiltInCardSession {
         let image = renderer.image { _ in
             _ = replica.drawHierarchy(in: view.bounds, afterScreenUpdates: false)
         }
-        LCNavLog("[LCNav] built-in capture id=%@ kind=settled-snapshot ms=%.1f picture=%@",
-                 id, (CACurrentMediaTime() - started) * 1000,
-                 image.size.width >= 8 ? "yes" : "MISSING")
         return image
     }
 
@@ -688,8 +682,6 @@ final class HomeBuiltInCardSession {
                 self.isSettled = true
                 let picture = self.captureSettled()
                 self.noteCard(picture: picture)
-                LCNavLog("[LCNav] built-in card noted id=%@ picture=%@ attempt=%d",
-                         self.id, picture != nil ? "yes" : "MISSING", attempt)
                 return
             }
             if attempt < 48 { self.scheduleSettledCapture(attempt: attempt + 1, generation: generation) }
@@ -752,7 +744,6 @@ final class HomeBuiltInCardSession {
         // page either, and nothing captured for one; the
         // swipe goes on as a swipe, as a refused hold does.
         guard HomeAppSwitcherCard.backgroundEnabled else {
-            LCNavLog("[LCNav] built-in hold refused id=%@: background mode off", id)
             return false
         }
         // Not `isSettled` besides: its bounded fallback can run out
@@ -764,9 +755,6 @@ final class HomeBuiltInCardSession {
         // so a screen standing in a window is enough.
         guard !switcherPending, !isGone, !HomeAppSwitcher.isShown,
               let controller, let window = controller.viewIfLoaded?.window ?? hostWindow else {
-            LCNavLog("[LCNav] built-in hold refused id=%@ settled=%@ pending=%@ gone=%@ shown=%@",
-                     id, isSettled ? "yes" : "no", switcherPending ? "yes" : "no",
-                     isGone ? "yes" : "no", HomeAppSwitcher.isShown ? "yes" : "no")
             return false
         }
         // The page paused on, noted freshest, before anything
@@ -792,14 +780,10 @@ final class HomeBuiltInCardSession {
                                 width: size.width, height: size.height)
         }
         let shownRect = sourceRect ?? .zero
-        LCNavLog("[LCNav] built-in hold source rect=%.0f,%.0f %.0fx%.0f driverScale=%.3f from=%@",
-                 shownRect.origin.x, shownRect.origin.y, shownRect.width,
-                 shownRect.height, driverScale, rectOrigin)
         switcherPending = true
         guard HomeAppSwitcher.show(frontBuiltInID: id,
                                    sourceRect: sourceRect, edge: edge) else {
             switcherPending = false
-            LCNavLog("[LCNav] built-in hold refused id=%@: switcher would not show", id)
             return false
         }
         // Hidden in the cards' own transaction, as the guest's
@@ -811,7 +795,6 @@ final class HomeBuiltInCardSession {
         // close is dropped, however long the poll outlives
         // the cards it was armed under.
         let generation = captureHoldGeneration()
-        LCNavLog("[LCNav] built-in hold id=%@: cards up, cover quarantined; waiting for the spring-back generation=%d", id, generation)
         armTeardown(generation: generation)
         return true
     }
@@ -839,7 +822,6 @@ final class HomeBuiltInCardSession {
         picture.contentMode = .scaleToFill
         HomeCrossPageClose.animate(picture: picture, from: rect, in: window,
                                    hidingCover: controller.viewIfLoaded)
-        LCNavLog("[LCNav] built-in cross-page close id=%@: standing picture shrinking to the middle, cover hidden", id)
         armTeardown(generation: captureHoldGeneration())
         return true
     }
@@ -883,7 +865,6 @@ final class HomeBuiltInCardSession {
         // quarantine on the old cover's clock.
         guard !teardownSuperseded(by: generation) else { return }
         teardownSettled = true
-        LCNavLog("[LCNav] built-in hold settle id=%@ generation=%d", id, generation)
         HomeAppSwitcher.coverTeardownStarting()
         closeCover?(generation)
         // The shield comes off on the cover's
@@ -902,7 +883,6 @@ final class HomeBuiltInCardSession {
         guard !teardownSuperseded(by: generation) else { return }
         teardownGeneration = nil
         teardownSettled = false
-        LCNavLog("[LCNav] built-in hold teardown id=%@; cards live", id)
         HomeAppSwitcher.enableInteraction()
     }
 

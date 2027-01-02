@@ -70,6 +70,16 @@ void LCNavLogFImpl(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 
 // The scene probe's NSLog-shaped entry, gated the same way:
 // off, none of its arguments is evaluated.
+// Unified operation log (build #31, temporary whole):
+// one [LCOp] line per operation from Objective-C doors,
+// gated like LCNavLogF so a disabled log evaluates no
+// arguments. Deleted whole with the Swift helper, every
+// call site and the counters once fixes are confirmed.
+void LCOpLogFImpl(NSString *op, NSString *format, ...) NS_FORMAT_FUNCTION(2, 3);
+#define LCOpLogF(op, ...) do { \
+    if ([LCSharedUtils diagnosticLogEnabled]) LCOpLogFImpl(op, __VA_ARGS__); \
+} while (0)
+
 void LCSceneProbeFImpl(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 #define LCSceneProbeF(...) do { \
     if ([LCSharedUtils sceneProbeEnabled]) LCSceneProbeFImpl(__VA_ARGS__); \

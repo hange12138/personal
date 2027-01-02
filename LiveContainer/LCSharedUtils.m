@@ -860,6 +860,15 @@ void LCNavLogFImpl(NSString *format, ...) {
     [LCSharedUtils appendNavLogLine:line];
 }
 
+void LCOpLogFImpl(NSString *op, NSString *format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString *detail = [[NSString alloc] initWithFormat:format arguments:args];
+    va_end(args);
+    [LCSharedUtils appendNavLogLine:
+        [NSString stringWithFormat:@"[LCOp] %@ %@", op, detail]];
+}
+
 void LCSceneProbeFImpl(NSString *format, ...) {
     va_list args;
     va_start(args, format);

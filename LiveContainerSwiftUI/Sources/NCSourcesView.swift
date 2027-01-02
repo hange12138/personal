@@ -130,22 +130,15 @@ final class SourcesNavigationStore {
         // a clock (see SettingsNavigationStore.setPath).
         if newPath.count > path.count, isFrozen && isArriving {
             queuedPath = newPath
-            LCNavLog("[LCNav] sources push QUEUED at=+%.2fs frozen=yes depth=%d",
-                     HomeBuiltInScreenKeepAlive.secondsSinceArrivalStart(id: "sources"),
-                     newPath.count)
             revision += 1
             return
         }
         guard !isFrozen else {
-            LCNavLog("[LCNav] sources path write REFUSED while frozen: wantedDepth=%d kept=%@",
-                     newPath.count, describedPlace)
             revision += 1
             return
         }
         if newPath.count > path.count { lastPushAt = Date() }
         path = newPath
-        LCNavLog("[LCNav] sources place = %@ at=+%.2fs", describedPlace,
-                 HomeBuiltInScreenKeepAlive.secondsSinceArrivalStart(id: "sources"))
         if !newPath.isEmpty { HomeBuiltInScreenKeepAlive.noteFirstPush(id: "sources") }
     }
 
@@ -157,7 +150,6 @@ final class SourcesNavigationStore {
     func setSegment(_ newSegment: Int) {
         guard newSegment != segment, !isFrozen else { return }
         segment = newSegment
-        LCNavLog("[LCNav] sources place = %@", describedPlace)
     }
 
     func setSelectedSource(_ address: String?) {
@@ -170,7 +162,6 @@ final class SourcesNavigationStore {
         // The one refusal worth a line: a search field emptying
         // itself as the cover goes is exactly what the freeze is for.
         guard !isFrozen else {
-            LCNavLog("[LCNav] sources search write REFUSED while frozen")
             return
         }
         query = newQuery
@@ -184,8 +175,6 @@ final class SourcesNavigationStore {
         isFrozen = true
         isArriving = arriving
         if !arriving { queuedPath = nil }
-        LCNavLog("[LCNav] sources place frozen at %@ arriving=%@",
-                 describedPlace, arriving ? "yes" : "no")
     }
 
     /// The cover has settled (the container's own answer): the
@@ -197,11 +186,7 @@ final class SourcesNavigationStore {
         isArriving = false
         let queued = queuedPath
         queuedPath = nil
-        LCNavLog("[LCNav] sources place live again at %@ queued=%@",
-                 describedPlace, queued != nil ? "yes" : "no")
         if let queued {
-            LCNavLog("[LCNav] sources queued push REPLAYED at=+%.2fs",
-                     HomeBuiltInScreenKeepAlive.secondsSinceArrivalStart(id: "sources"))
             setPath(queued)
         }
     }
@@ -217,7 +202,6 @@ final class SourcesNavigationStore {
         segment = 0
         selectedSource = nil
         query = ""
-        LCNavLog("[LCNav] sources place reset to root: card swiped away")
     }
 }
 

@@ -217,9 +217,6 @@ enum HomeCrossPageClose {
         fade.duration = duration
         overlay.layer.add(fade, forKey: "crossPageFade")
         CATransaction.commit()
-        LCNavLog("[LCNav] cross-page close entered: from=%.0f,%.0f %.0fx%.0f startScale=%.3f endScale=%.3f centre=0.50,0.30 duration=0.35 exponential-ease-out fade=smoothstep-from-0.22 cover=%@",
-                 rect.origin.x, rect.origin.y, rect.width, rect.height,
-                 startScaleX, endScale, cover != nil ? "isolated" : "MISSING")
     }
 }
 
@@ -342,11 +339,6 @@ final class HomeCrossPageCloneIsolation: NSObject {
             coverProbe = probe
         }
         applyPass()
-        LCNavLog("[LCNav] cross-page isolation: container=%@ hid=%d views=%@",
-                 container.map { NSStringFromClass(type(of: $0)) } ?? "none",
-                 held.count,
-                 held.compactMap { $0.view.view.map { NSStringFromClass(type(of: $0)) } }
-                     .joined(separator: ","))
         // The link retains this isolation until finish
         // invalidates it, so a standing isolation can never
         // be dropped out from under its own sweep; every end
@@ -388,8 +380,6 @@ final class HomeCrossPageCloneIsolation: NSObject {
             view.isHidden = entry.wasHidden
             restored += 1
         }
-        LCNavLog("[LCNav] cross-page isolation done: reason=%@ held=%d restoredWindowViews=%d after=%.2fs",
-                 reason, held.count, restored, CACurrentMediaTime() - startedAt)
         held = []
         onFinish?()
         onFinish = nil

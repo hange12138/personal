@@ -129,7 +129,6 @@
     
     NSURL *docURL = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject;
     // The diagnostic log, unconditionally and this one file alone: the
-    // guest's [LCNav] lines belong in the same LCNav.log as the host's,
     // whatever the private-data sharing setting says about the rest of
     // Documents. Created here so the bookmark always names a real file;
     // clearing it truncates in place, so the bookmark never goes stale.
@@ -683,8 +682,6 @@
 
 - (void)terminate {
     if (self.lcTerminationRequested) return;
-    LCNavLogF(@"[LCNav] terminate requested bundleId=%@ running=%@",
-              self.bundleId, self.isAppRunning ? @"yes" : @"no");
     if(self.isAppRunning) {
         self.lcTerminationRequested = YES;
         [self.extension _kill:SIGTERM];
@@ -856,11 +853,6 @@
     if(_shouldSkipDebounceOnce || hostTurned) {
         _shouldSkipDebounceOnce = NO;
         if (hostTurned) {
-            LCNavLogF(@"[LCNav] frame-sync host turned orientation=%ld view=%@ content=%@ bundleId=%@",
-                      (long)hostOrientation,
-                      NSStringFromCGSize(self.view.bounds.size),
-                      NSStringFromCGSize(self.contentView.frame.size),
-                      self.bundleId);
         }
         queueBlock();
     } else {
@@ -944,12 +936,6 @@
         if (!CGRectIsEmpty(bounds)) {
             if (!CGSizeEqualToSize(self.contentView.frame.size,
                                    bounds.size)) {
-                LCNavLogF(@"[LCNav] frame-sync content %@ -> %@ host=%ld guestSettings=%@ bundleId=%@",
-                          NSStringFromCGSize(self.contentView.frame.size),
-                          NSStringFromCGSize(bounds.size),
-                          (long)self.view.window.windowScene.interfaceOrientation,
-                          NSStringFromCGRect(tempSettings.frame),
-                          self.bundleId);
             }
             // Anchor and position stand at the top-left the
             // scale transform grows from, re-asserted before
@@ -1021,7 +1007,6 @@
         return;
     }
     _isAppTerminationCleanUpCalled = true;
-    LCNavLogF(@"[LCNav] app termination cleanup bundleId=%@", self.bundleId);
     dispatch_async(dispatch_get_main_queue(), ^{
         if(self.sceneID) {
             [[PrivClass(FBSceneManager) sharedInstance] destroyScene:self.sceneID withTransitionContext:nil];
@@ -1067,9 +1052,6 @@
     }
     self.lcBackgroundNotificationApplied = YES;
     self.lcBackgroundNotificationEnabled = enabled;
-    LCNavLogF(@"[LCNav] background notification %@ bundleId=%@ hosting=%@",
-              enabled ? @"on" : @"off", self.bundleId,
-              self.usesHostingControllerAPI ? @"yes" : @"no");
     [self lc_probeSceneState:enabled ? @"background-notification-on-before"
                                      : @"background-notification-off-before"
                     settings:nil actionType:-1 onlyOnChange:NO];
