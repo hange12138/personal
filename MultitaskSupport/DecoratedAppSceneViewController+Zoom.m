@@ -3770,6 +3770,15 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 /// it, unanimated, once its frame has settled.
 - (void)lc_syncZoomPresentationForFullScreen {
     if (!self.isMaximized || self.view.hidden || self.zoomSnapshotVC || self.zoomPresenting) return;
+    if ([MultitaskDockManager shared].isQuickBarEnabled) {
+        // Quick bar on is the zContainer road: no cover
+        // rises over a landed window, so nothing covers
+        // the bar and no edge dismissal stands over it.
+        // The first desktop open still zooms (its own
+        // door); every return after is the bar's.
+        LCNavLogF(@"[LCTime] syncZoom skipped quickBar=on uuid=%@", self.dataUUID);
+        return;
+    }
     // Full screen again by a door that earns no fresh guest
     // diff (maximize landing, back from picture in picture):
     // the guest's standing landscape ask goes out again.

@@ -411,7 +411,11 @@ final class HomeNativeZoomMirror {
         } else {
             strips.first?.shouldClaim = leftGate
         }
-        for strip in strips { strip.isUserInteractionEnabled = true }
+        // Quick bar on: the guest's edges are the guest's
+        // (zContainer road, no edge dismissal), so the
+        // strips claim nothing and touches reach the scene.
+        let edgesLive = !MultitaskDockManager.shared.isQuickBarEnabled
+        for strip in strips { strip.isUserInteractionEnabled = edgesLive }
         refreshBottomStrip()
         return strips
     }
@@ -428,7 +432,8 @@ final class HomeNativeZoomMirror {
     /// the window still routes around is one more
     /// difference from the standing shape.
     func refreshBottomStrip() {
-        if LCBottomSwipeHome.isEnabled {
+        if LCBottomSwipeHome.isEnabled,
+           !MultitaskDockManager.shared.isQuickBarEnabled {
             if bottomStrip == nil {
                 bottomStrip = LCEdgeSensorView(side: .bottom)
             }

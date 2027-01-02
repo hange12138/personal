@@ -891,6 +891,16 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             return
         }
         guard let window else { return }
+        if claimsOnlyStrips,
+           MultitaskDockManager.shared.isQuickBarEnabled {
+            // Quick bar on, guest edges never drive a
+            // dismissal -- entrance window edges included.
+            // The strips already claim nothing; this is
+            // the backstop for a switch flipped mid-cover.
+            LCNavLog("[LCNav] driver refused guest edge: quick bar on")
+            for touch in touches { ignore(touch, for: event) }
+            return
+        }
         guard isTrackingEnabled else {
             // The entrance is still running. The strip has claimed the
             // touch, so nothing else gets it either; it simply does not

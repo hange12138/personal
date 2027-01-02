@@ -361,7 +361,16 @@ extension HomeNativeZoomMirror {
         }
         for recognizer in matched {
             boundSystemPans.add(recognizer)
-            recognizer.require(toFail: driver)
+            if !strips.isEmpty,
+               MultitaskDockManager.shared.isQuickBarEnabled {
+                // Guest, quick bar on: no edge dismissal
+                // stands at all, the system's included --
+                // require(toFail:) would free it the moment
+                // our driver refuses the touch.
+                recognizer.isEnabled = false
+            } else {
+                recognizer.require(toFail: driver)
+            }
         }
     }
 

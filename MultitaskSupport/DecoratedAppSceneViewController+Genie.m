@@ -238,6 +238,21 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     // edge swipe does, the system shrinking its picture into that icon.
     if (self.isMaximized && self.zoomSnapshotVC) {
         self.isOpeningIntoSplitSlot = NO;
+        if ([MultitaskDockManager shared].isQuickBarEnabled) {
+            // Quick bar on, the yellow dot goes into the
+            // bar, not home through the zoom: the cover
+            // comes down unanimated (staying, so no home
+            // commit yet) and the minimize below flies
+            // the window into its bar icon, the trip the
+            // bar tap reverses. Zoom-closing here while
+            // the bar tap grows back was the two-roads
+            // conflict whole.
+            __weak typeof(self) weakSelf = self;
+            [self lc_dismissZoomAnimated:NO goesHome:NO completion:^{
+                [weakSelf lc_minimizeWindowNow];
+            }];
+            return;
+        }
         [self lc_closeFullScreenWithZoomAnimated:YES completion:nil];
         return;
     }
@@ -1180,9 +1195,13 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     // A card's open is not this funnel's to change --
     // its growth is the entrance -- and a visible
     // window's capsule already stands showing.
-    BOOL holdLightsForOpen = !skip && settingMaximized
-        && ![source isEqualToString:@"card"]
-        && !self.lc_nextZoomOpenFromCard;
+    // The capsule stands resident through a maximized
+    // entrance, user-decided: holding it to the landing
+    // read as the window not being ready -- the first
+    // edge swipe waited for the lights. It may show,
+    // hide under the picture and show again; fluency
+    // outranks the single showing.
+    BOOL holdLightsForOpen = NO;
     if (skip || settingMaximized == rememberedMaximized) {
         LCNavLogF(@"[LCNav] reopen form decision source=%@ setting=%@ remembered=%@ final=%@ skip=%@ uuid=%@",
                   source ?: @"unknown",

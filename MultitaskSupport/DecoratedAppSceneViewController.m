@@ -454,9 +454,8 @@ __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
         defersToSystemZoom = _isMaximized && self.snapSlot == 0;
     }
     [self lc_buildTrafficLightsIfNeeded];
-    if (defersToSystemZoom) {
-        [self lc_holdLightsForFlight];
-    }
+    // No entrance hold on the capsule (see the reopen
+    // funnel): resident through the zoom, fluency first.
 
     // A full-screen window does not animate its own entrance: the system's
     // zoom transition does it, out of the icon the user tapped (see

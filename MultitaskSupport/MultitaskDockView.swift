@@ -1207,9 +1207,17 @@ private final class DockRotationProbeViewController: UIViewController {
                 // with that icon off the page showing there is
                 // no source on the glass and the cover stood
                 // up in one frame -- the lost dock animation.
-                let dockRestore = fromDock && isQuickBarEnabled
+                // Quick bar on is the zContainer road whole:
+                // a hidden window comes back out of the bar
+                // whichever icon was tapped -- desktop, bar,
+                // card, banner -- never the zoom cover naming
+                // the desktop icon. Two entrances for one
+                // window is what left the bar covered, taps
+                // unanswered, and the grow replaced by a zoom
+                // out of an icon off the page showing.
+                let dockRestore = isQuickBarEnabled
                     && (targetView.isHidden || targetView.alpha < 0.1)
-                if fromDock {
+                if fromDock || dockRestore {
                     LCNavLog("[LCTime] dockTap bring hidden=%@ alpha=%.2f maximized=%@ quickBar=%@ dockRestore=%@ source=%@ uuid=%@",
                              targetView.isHidden ? "yes" : "no",
                              Double(targetView.alpha),
@@ -1225,7 +1233,8 @@ private final class DockRotationProbeViewController: UIViewController {
                 }
                 if #available(iOS 18.0, *),
                    let decoratedVC = decorated,
-                   decoratedVC.isMaximized, !inPiP, !dockRestore {
+                   decoratedVC.isMaximized, !inPiP, !dockRestore,
+                   !isQuickBarEnabled {
                     // Reduce Motion included: the zoom door
                     // raises its cover unanimated there, so
                     // the edge/bottom sensors and the
