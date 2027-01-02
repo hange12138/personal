@@ -1571,7 +1571,27 @@ final class LCZoomSnapshotViewController: UIViewController {
     private func noteCommittedToClose() {
         guard !interactionCommittedToClose else { return }
         interactionCommittedToClose = true
+        setGroundClearForDismissal()
         onInteractionCommitted?()
+    }
+
+    /// The white that shrank under the icon from the
+    /// release: this cover's opaque systemBackground
+    /// ground, square-cornered behind the live window's
+    /// rounded corners and past its edges, scaling into
+    /// the icon with the cover once the finger left and
+    /// the blur cleared. The live window fills the cover
+    /// opaque whole, so from the commit the ground has
+    /// nothing left to stand in for: clear, and what
+    /// shows past the window's corners is the desktop,
+    /// as on the Home Screen. A rebound restores it in
+    /// `settleInteraction`; an entrance re-stands it in
+    /// `viewDidLoad`/`updateSnapshot`.
+    @objc func setGroundClearForDismissal() {
+        guard isViewLoaded, view.backgroundColor != .clear else { return }
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        LCNavLog("[LCTime] groundClear commit")
     }
 
     /// At began, one runloop on, once: whether the system
@@ -1730,6 +1750,14 @@ final class LCZoomSnapshotViewController: UIViewController {
         releaseOutcome = nil
         systemTookGesture = false
         if !closed {
+            // The rebound stands: the ground the commit
+            // cleared stands opaque again under the live
+            // window, as an entrance left it.
+            if isViewLoaded, view.backgroundColor == .clear {
+                view.backgroundColor = .systemBackground
+                view.isOpaque = true
+                LCNavLog("[LCTime] groundClear settleRestore")
+            }
             // The cover stands full-screen again: the
             // desktop blur behind it goes back to sleep.
             HomeWallpaperLayer.sleepDesktopBlurForCover()

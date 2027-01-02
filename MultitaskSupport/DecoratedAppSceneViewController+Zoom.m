@@ -3446,6 +3446,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             // with the remote layer in it. Nothing captured,
             // no old still swapped in.
             [vc setSnapshotHidden:YES];
+            [vc setGroundClearForDismissal];
             [vc setEdgeSensorTintVisible:NO];
             self.lightsView.hidden = YES;
             self.topStripView.hidden = YES;
