@@ -800,6 +800,12 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 - (void)lc_pauseGuestForZoomInteraction;
 - (void)lc_resumeGuestAfterZoomInteraction;
 - (void)lc_sinkCoverPictureAtZoomFinish:(LCZoomSnapshotViewController *)cover;
+/// The capsule over the entrance picture for the opening
+/// (it stands in the live window under that picture, so
+/// it only showed at the finish's sink), and back into
+/// the window at the finish/cleanup, whichever first.
+- (void)lc_raiseLightsOverEntrancePicture:(LCZoomSnapshotViewController *)cover;
+- (void)lc_returnLightsToWindow;
 - (void)lc_buildTrafficLightsIfNeeded;
 - (void)lc_beginZoomInteraction;
 - (void)lc_finishCloseWindow;

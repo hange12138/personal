@@ -1035,7 +1035,14 @@ final class HomeNativeZoomMirror {
         // presentation's; anything else is refused and the
         // existing retries (settled, transition completion,
         // touch-down) ask again once this screen's own stands.
-        if let presentedView = presentedController?.viewIfLoaded,
+        // Mid-entrance the branch check is excused, as in
+        // the scan itself: this cover's dismissal container
+        // has not joined the presented ancestry yet, and
+        // refusing it here left the opening's edge with no
+        // targets until the finish. Spent/claimed and
+        // another window refused whole above either way.
+        if !entranceMayCopyUnready,
+           let presentedView = presentedController?.viewIfLoaded,
            let sourceView = source.view,
            sourceView !== window,
            !presentedView.isDescendant(of: sourceView),

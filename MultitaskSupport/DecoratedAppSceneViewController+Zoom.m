@@ -1419,6 +1419,36 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     return snapshot;
 }
 
+/// The capsule over the entrance picture for the whole
+/// opening, resident as in a small window: inside the
+/// live window it was covered by that picture until the
+/// finish sank it, shown only at the landing. Moves
+/// whole, frame/alpha/hidden untouched (the live window
+/// fills the cover, so coordinates agree; landscape
+/// suppression and the flight hold keep their say). The
+/// finish returns it as the picture sinks, cleanup on
+/// every other way out -- never stranded in a cover.
+- (void)lc_raiseLightsOverEntrancePicture:(LCZoomSnapshotViewController *)cover {
+    if (!cover || !self.lightsView
+            || self.lightsView.superview == cover.view) return;
+    [cover.view addSubview:self.lightsView];
+    LCNavLogF(@"[LCTime] lightsOverEntrance alpha=%.2f hidden=%@ frame=%@",
+              self.lightsView.alpha,
+              self.lightsView.hidden ? @"yes" : @"no",
+              NSStringFromCGRect(self.lightsView.frame));
+}
+
+/// The capsule back in its window, frontmost as the
+/// restore's order checks expect, frame untouched. A
+/// no-op where it already stands there.
+- (void)lc_returnLightsToWindow {
+    if (!self.lightsView || self.lightsView.superview == self.view) return;
+    [self.view addSubview:self.lightsView];
+    LCNavLogF(@"[LCTime] lightsReturned alpha=%.2f hidden=%@",
+              self.lightsView.alpha,
+              self.lightsView.hidden ? @"yes" : @"no");
+}
+
 /// The entrance picture sinks at the zoom finish.
 - (void)lc_sinkCoverPictureAtZoomFinish:(LCZoomSnapshotViewController *)cover {
     LCNavLogF(@"[LCTime] sinkPicture call coverStanding=%@ interaction=%@ hidden=%@ snapshotHidden=%@ groundUnderLive=%@", self.zoomSnapshotVC == cover && cover ? @"yes" : @"no", self.zoomInteractionInFlight ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no", cover && cover.isSnapshotHidden ? @"yes" : @"no", cover && cover.snapshotIsGroundUnderLive ? @"yes" : @"no");
@@ -1779,11 +1809,14 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // system scaled the cover). Every return passes here — spring-back,
     // entrance, cleanup — and a nil controller simply has no strips.
     [self.zoomSnapshotVC setEdgeSensorTintVisible:YES];
-    // No ground is written here: the window's, the scene
-    // view's and the cover's backgrounds stand opaque
+    // No ground is written here: the window's and the
+    // scene view's backgrounds stand opaque
     // systemBackground for their whole lives
-    // (setupDecoratedView, the cover's viewDidLoad), the
-    // official ground a guest's first frame lands on. It is
+    // (setupDecoratedView), and the cover's stands opaque
+    // through its entrance and clear from its settled
+    // landing (the cover's viewDidLoad /
+    // notePresentationSettled), the official ground a
+    // guest's first frame lands on. It is
     // not a launch picture -- the guest's own, where it
     // declared one, stands over it; where it declared none,
     // this ground alone shows until its frame arrives, and
@@ -2666,6 +2699,11 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         strongSelf.view.hidden = NO;
         strongSelf.view.alpha = 1;
         [weakVC keepLiveWindowUnderSnapshot:strongSelf.view];
+        // The capsule over the picture from this first
+        // frame of the entrance, resident as in a small
+        // window; the finish returns it as the picture
+        // sinks.
+        [strongSelf lc_raiseLightsOverEntrancePicture:weakVC];
     };
     // No still-did-hide report to answer: the finish sinks
     // the picture directly, and its leaving then changes
@@ -2869,6 +2907,10 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // a frozen picture over a live app (the stop-then-
     // start on every open and swap landing).
     [self lc_sinkCoverPictureAtZoomFinish:vc];
+    // The picture sunk, the capsule returns into the
+    // window it rode over the entrance from -- same
+    // frame, same alpha, no showing step at the landing.
+    [self lc_returnLightsToWindow];
     // Standing full screen and live again: a guest still wanting
     // landscape (a player left open across a trip home) gets its
     // host turn re-issued -- the cleanup on the way home undid
@@ -2981,11 +3023,10 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // hiding them at intent was the lights vanishing
     // the moment a swipe started and reappearing at
     // the spring-back's restore. Their standing state
-    // is whatever the entrance left: not yet shown
-    // mid-entrance (the finish shows them once, and a
-    // finish deferred under this finger still shows
-    // them exactly once, after it), shown whole after
-    // it, landscape-suppressed where that rule stands.
+    // is whatever the entrance left: resident over the
+    // entrance picture mid-entrance (raised there at
+    // cover-in-window), shown whole after it,
+    // landscape-suppressed where that rule stands.
     // Nothing here touches their interaction either:
     // an entrance edge touch is claimed by place on
     // the window, lights under the finger or not, and
@@ -3196,11 +3237,14 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             [self lc_endSceneForegroundHold:hold];
             if (self.zoomPresenting) {
                 [vc keepLiveWindowUnderSnapshot:self.view];
+                [self lc_raiseLightsOverEntrancePicture:vc];
             }
         } else if (self.zoomPresenting) {
             // Entrance still growing: the live window renders
-            // under the picture, never over it.
+            // under the picture, never over it; the capsule
+            // stands over the picture whole.
             [vc keepLiveWindowUnderSnapshot:self.view];
+            [self lc_raiseLightsOverEntrancePicture:vc];
         } else if (vc.view.subviews.lastObject == self.view) {
             // Already standing exactly where adoption puts
             // it -- every spring-back lands here. Re-fronting
@@ -3243,8 +3287,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     if (self.zoomPresenting) {
         // Entrance: under the picture, over the opaque ground,
         // rendering while the zoom grows. The finish sinks
-        // the picture directly.
+        // the picture directly. The capsule over it whole.
         [vc keepLiveWindowUnderSnapshot:self.view];
+        [self lc_raiseLightsOverEntrancePicture:vc];
     }
     [self didMoveToParentViewController:vc];
     // Released only after didMove: appearance callbacks
@@ -3446,7 +3491,10 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             // with the remote layer in it. Nothing captured,
             // no old still swapped in.
             [vc setSnapshotHidden:YES];
-            [vc setGroundClearForDismissal];
+            // No ground write here: it went clear at the
+            // settled landing, and mutating the cover
+            // inside the system's dismissal paused the
+            // shrink at the release (build #29).
             [vc setEdgeSensorTintVisible:NO];
             self.lightsView.hidden = YES;
             self.topStripView.hidden = YES;
@@ -3657,6 +3705,12 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         LCNavLogF(@"[LCNav] zoom cleanup skipped: a newer cover owns the window");
         return;
     }
+    // The capsule rode over the entrance picture in the
+    // cover; every way out that never reached the finish
+    // (a mid-entrance close, a down-swap, a guest exit)
+    // returns it here, before the window is placed
+    // anywhere the capsule must stand in it.
+    [self lc_returnLightsToWindow];
     // Going home ends the open's hold here, at once: a
     // foreground hold standing over a window that has left
     // would fight the true background it now stands in.

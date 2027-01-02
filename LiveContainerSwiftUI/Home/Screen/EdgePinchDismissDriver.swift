@@ -292,6 +292,27 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         DispatchQueue.main.async { LCNavLog("%@", line) }
     }
 
+    /// One refused guest edge touch, named whole: every
+    /// refusal below was silent, so a log could not
+    /// separate "never reached the driver" from "reached
+    /// it and was refused". Guest rim/strip touches only.
+    /// Temporary diagnostic, deleted whole once the
+    /// entrance swipe is device-confirmed.
+    func logTouchRefused(_ reason: String, touch: UITouch?) {
+        guard claimsOnlyStrips else { return }
+        let x = touch.map { $0.location(in: window).x } ?? -1
+        let width = window?.bounds.width ?? 0
+        let strip = touch.flatMap { stripEdge(for: $0) }
+        guard strip != nil || x <= 34 || (width > 0 && x >= width - 34)
+        else { return }
+        logAsync("[LCNav] driver refused reason=%@ entrance=%@ tracking=%@ pinchTargets=%@ strip=%@ x=%.0f hit=%@",
+                 reason, acceptsWindowEdges ? "yes" : "no",
+                 isTrackingEnabled ? "yes" : "no",
+                 pinchTargetsInstalled ? "installed" : "MISSING",
+                 strip?.name ?? "none", x,
+                 touch?.view.map { NSStringFromClass(type(of: $0)) } ?? "none")
+    }
+
     /// The last getter conversion, whole: the system reads
     /// translation, velocity and location several times
     /// per dispatched frame, and each read converted
@@ -887,6 +908,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         // The cards stand over this cover and it is being torn down
         // under them: no new finger drives it meanwhile.
         if holdConsumed {
+            logTouchRefused("holdConsumed", touch: touches.first)
             for touch in touches { ignore(touch, for: event) }
             return
         }
@@ -905,10 +927,12 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             // The entrance is still running. The strip has claimed the
             // touch, so nothing else gets it either; it simply does not
             // become a dismissal the system is still growing.
+            logTouchRefused("trackingDisabled", touch: touches.first)
             if claimsOnlyStrips { for touch in touches { ignore(touch, for: event) } }
             return
         }
         if pendingTouch != nil {
+            logTouchRefused("pendingTouchStanding", touch: touches.first)
             for touch in touches { ignore(touch, for: event) }
             return
         }
@@ -916,6 +940,7 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         var entranceEdge: LCEdgeSide?
         if claimsOnlyStrips {
             guard trackedTouch == nil else {
+                logTouchRefused("alreadyTracking", touch: touches.first)
                 for other in touches { ignore(other, for: event) }
                 return
             }
@@ -935,6 +960,12 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                 touch = claimed
                 entranceEdge = windowEdge(for: claimed, in: window)
             } else {
+                // No strip claimed it and no window edge
+                // answered: mid-entrance this is the dead
+                // opening's first suspect (strips riding
+                // the scaling cover, the rim touch landing
+                // on the container), so it logs whole.
+                logTouchRefused("noStripNoWindowEdge", touch: touches.first)
                 for other in touches { ignore(other, for: event) }
                 return
             }
@@ -1019,7 +1050,10 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
             // before this touch can be arbitrated against them. If no pinch
             // was ever found the release fallback still closes the cover,
             // so a native pan left unbound would only be a second driver.
-            guard let edge = stripEdge(for: touch) ?? entranceEdge else { return false }
+            guard let edge = stripEdge(for: touch) ?? entranceEdge else {
+                logTouchRefused("claimNoEdge", touch: touch)
+                return false
+            }
             // Binding before the snapshot and the pinch scan: both
             // are slow, and a system dismissal gesture not yet bound
             // through them has that much longer to claim this touch
@@ -1517,8 +1551,21 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
                 abandonBeforeDriving()
                 return .abandoned
             }
+            // Mid-entrance the system's own dismissal stands
+            // driving the entrance transform (began/changed,
+            // no second finger): that is this cover's own
+            // interaction unready, the same excuse the pinch
+            // scan makes when it copies its targets during
+            // the opening -- abandoning for it left the
+            // entrance edge dead until the finish readied
+            // the source. A real second finger still
+            // abandons whole, entrance or not.
             if let systemPinch, systemPinch.numberOfTouches > 1
-                || systemPinch.state == .began || systemPinch.state == .changed {
+                || (!acceptsWindowEdges
+                    && (systemPinch.state == .began
+                        || systemPinch.state == .changed)) {
+                logTouchRefused("systemPinchDriving state=\(systemPinch.state.rawValue) touches=\(systemPinch.numberOfTouches)",
+                                touch: trackedTouch)
                 abandonBeforeDriving()
                 return .abandoned
             }

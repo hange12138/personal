@@ -1252,14 +1252,18 @@ final class LCZoomSnapshotViewController: UIViewController {
             snapshot = nil
             snapshotIsLaunchScreen = false
             snapshotIsGroundUnderLive = false
-            // The ground never changes: opaque
-            // systemBackground under picture, live window
-            // and nothing alike, so no flip lands at a
-            // landing or a dismissal.
-            if isViewLoaded { view.backgroundColor = .systemBackground }
+            // The entrance ground stands opaque; settled,
+            // it went clear at the landing and stays clear
+            // (a data wipe replacing the picture under a
+            // settled cover must not re-stand the white).
+            if isViewLoaded, !didPresent {
+                view.backgroundColor = .systemBackground
+            }
             return
         }
-        if isViewLoaded { view.backgroundColor = .systemBackground }
+        if isViewLoaded, !didPresent {
+            view.backgroundColor = .systemBackground
+        }
         snapshotIsLaunchScreen = isLaunchScreen
         guard picture !== snapshot else {
             if isViewLoaded { install(picture) }
@@ -1507,6 +1511,23 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// here — the caller is that report's own work.
     @objc func notePresentationSettled() {
         didPresent = true
+        // The ground goes clear here, at the landing and
+        // before any swipe: the live window fills the
+        // cover opaque, and the opaque ground's square
+        // corners were the white that shrank under the
+        // icon. Clearing it at the release instead mutated
+        // the cover inside the system's dismissal and the
+        // shrink paused at the lift (build #29) -- the
+        // transition is never touched mid-flight again.
+        // Clear for the cover's whole remaining life;
+        // past the corners (and a guest's transparent
+        // regions) the desktop shows, the stated trade.
+        // The entrance keeps its opaque ground.
+        if isViewLoaded, view.backgroundColor != .clear {
+            view.backgroundColor = .clear
+            view.isOpaque = false
+            LCNavLog("[LCTime] groundClear settled")
+        }
         // The finish adopted the live window into this cover
         // before saying so, so a live swap's desktop blur
         // rises now -- over the root behind the settled
@@ -1571,27 +1592,13 @@ final class LCZoomSnapshotViewController: UIViewController {
     private func noteCommittedToClose() {
         guard !interactionCommittedToClose else { return }
         interactionCommittedToClose = true
-        setGroundClearForDismissal()
+        // Nothing of the cover's own rendering changes
+        // here: the ground went clear at the settled
+        // landing (`notePresentationSettled`), and a
+        // backgroundColor/isOpaque write inside the
+        // system's dismissal is what paused the shrink
+        // at the release in build #29.
         onInteractionCommitted?()
-    }
-
-    /// The white that shrank under the icon from the
-    /// release: this cover's opaque systemBackground
-    /// ground, square-cornered behind the live window's
-    /// rounded corners and past its edges, scaling into
-    /// the icon with the cover once the finger left and
-    /// the blur cleared. The live window fills the cover
-    /// opaque whole, so from the commit the ground has
-    /// nothing left to stand in for: clear, and what
-    /// shows past the window's corners is the desktop,
-    /// as on the Home Screen. A rebound restores it in
-    /// `settleInteraction`; an entrance re-stands it in
-    /// `viewDidLoad`/`updateSnapshot`.
-    @objc func setGroundClearForDismissal() {
-        guard isViewLoaded, view.backgroundColor != .clear else { return }
-        view.backgroundColor = .clear
-        view.isOpaque = false
-        LCNavLog("[LCTime] groundClear commit")
     }
 
     /// At began, one runloop on, once: whether the system
@@ -1750,14 +1757,11 @@ final class LCZoomSnapshotViewController: UIViewController {
         releaseOutcome = nil
         systemTookGesture = false
         if !closed {
-            // The rebound stands: the ground the commit
-            // cleared stands opaque again under the live
-            // window, as an entrance left it.
-            if isViewLoaded, view.backgroundColor == .clear {
-                view.backgroundColor = .systemBackground
-                view.isOpaque = true
-                LCNavLog("[LCTime] groundClear settleRestore")
-            }
+            // The ground stays clear through the rebound,
+            // as it stood since the settled landing:
+            // restoring it here was build #29's other
+            // mid-transition write, and the settled cover
+            // needs no opaque ground under the live window.
             // The cover stands full-screen again: the
             // desktop blur behind it goes back to sleep.
             HomeWallpaperLayer.sleepDesktopBlurForCover()

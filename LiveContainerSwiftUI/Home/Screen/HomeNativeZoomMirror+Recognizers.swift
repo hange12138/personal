@@ -206,7 +206,16 @@ extension HomeNativeZoomMirror {
                 if sourceView.window !== window {
                     return true
                 }
-                if let presentedView, sourceView !== window,
+                // Branch check excused mid-entrance, like
+                // the unready state: the dismissal's
+                // container joins the presented ancestry
+                // only as the transition stands up, so the
+                // check refused this cover's own dismissal
+                // until the finish (#267 had no such check).
+                // Spent/claimed and another window still
+                // refuse whole; settled, the check stands.
+                if !entranceMayCopyUnready,
+                   let presentedView, sourceView !== window,
                    !presentedView.isDescendant(of: sourceView),
                    !sourceView.isDescendant(of: presentedView) {
                     return true

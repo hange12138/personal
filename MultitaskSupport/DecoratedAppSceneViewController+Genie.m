@@ -280,10 +280,12 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     // Minimizing one half: the other takes the whole screen until this
     // window comes back to its half.
     [self promoteSplitPartnerToFullScreenCanReturn:YES];
-    // A small or split window flies as itself, below; only a
-    // maximized window with no cover up (or a stashed one)
-    // still goes as a standing picture copy where one stands,
-    // hiding at once under it.
+    // A small or split window flies as itself, below, and
+    // so does any window into the quick bar; only a
+    // maximized window with no cover up and the bar off
+    // (or a stashed one, bar off) still goes as a standing
+    // picture copy where one stands, hiding at once
+    // under it.
     [self.view.layer removeAllAnimations];
     self.view.transform = CGAffineTransformIdentity;
     self.view.alpha = 1;
@@ -310,7 +312,13 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     if (crossPage) icon = crossPageRect;
     CGRect windowRect = self.view.frame;
     // The live window itself is the flyer for a small or
-    // split window. It used to be a picture of the window,
+    // split window, and for any window into the quick
+    // bar: the bar tap grows the live window out of its
+    // icon, so the trip in is that trip reversed,
+    // maximized included. Maximized used to fall to the
+    // picture flyer below, and with no still standing
+    // (background off, live picture) hid in one frame.
+    // It used to be a picture of the window,
     // and when the true-background cleanup took every
     // capture but the slow slide's still, a small window --
     // never captured -- had no picture to fly: it hid in
@@ -325,8 +333,9 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     // LiveContainer minimizes, and its model values are put
     // back under that hide so the reopen reads the frame
     // the window actually stands in.
-    if (hostView && !self.isMaximized && !self.isStashed
-            && !CGRectIsEmpty(windowRect)) {
+    if (hostView && !CGRectIsEmpty(windowRect)
+            && ([MultitaskDockManager shared].isQuickBarEnabled
+                || (!self.isMaximized && !self.isStashed))) {
         BOOL genie = !reduceMotion && !CGRectIsNull(icon)
             && ![MultitaskDockManager shared].isQuickBarEnabled;
         self.isMinimizing = YES;
@@ -395,6 +404,10 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // into the Dock: it shrinks as it sets off, follows
         // into the icon, and fades there -- the trip
         // lc_growLiveWindowFromRect: reverses.
+        LCNavLogF(@"[LCTime] dockShrink start maximized=%@ icon=%.0f,%.0f %.0fx%.0f uuid=%@",
+                  self.isMaximized ? @"yes" : @"no",
+                  icon.origin.x, icon.origin.y,
+                  icon.size.width, icon.size.height, self.dataUUID);
         CGFloat scale = [self scaleIntoRect:icon];
         [UIView animateWithDuration:LCDockAnimationDuration delay:0
                             options:UIViewAnimationOptionCurveEaseInOut
