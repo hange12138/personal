@@ -342,6 +342,26 @@ static const void *LCGuestMinimizedSignalKey =
     self.zoomIconRect = rect;
     self.pendingZoomOpen = NO;
     if (self.zoomSnapshotVC) {
+        if (self.zoomSnapshotVC.dismissalCommittedHome) {
+            // Decided home and still shrinking: the cover
+            // stands for ~1.1s past the commit (device log
+            // 2027-01-02, edge.commit to dismissRun), the
+            // desktop already showing round it. Reading
+            // this ask as "already up" swallowed the icon
+            // tap whole -- back on the desktop, the icon
+            // did nothing until the teardown landed and
+            // the hand tapped again. The ask queues behind
+            // the teardown instead; cleanup's landing runs
+            // it, a spring-back that takes the leaving back
+            // clears it standing. The settled handler, if
+            // one waits, is answered by that reopen.
+            self.lc_reopenAfterCoverTeardown = YES;
+            self.lc_reopenRect = rect;
+            self.lc_reopenUnanimated = unanimated;
+            self.lc_reopenFromCard = self.lc_currentZoomFromCard;
+            LCOpLogF(@"icon.open.queued", @"presenting=%@ interaction=%@ uuid=%@", self.zoomPresenting ? @"yes" : @"no", self.zoomInteractionInFlight ? @"yes" : @"no", self.dataUUID);
+            return;
+        }
         if (self.zoomPresenting
             || self.zoomSnapshotVC.view.window) { // the cover's child: in a window is up
             // Its picture is really up (or on its way up): the live window
@@ -384,7 +404,7 @@ static const void *LCGuestMinimizedSignalKey =
         // It comes down properly and the app opens afresh below.
         LCZoomSnapshotViewController *dead = self.zoomSnapshotVC;
         self.zoomSnapshotVC = nil;
-        [dead dismissZoomAnimated:NO completion:nil]; // clears any stale cover item
+        [dead dismissZoomAnimated:NO staying:NO completion:nil]; // clears any stale cover item
         // The dead cover's cleanup clears the card-gate
         // flags with its own presentation; this open's
         // ask, already consumed above, is restored
@@ -1258,6 +1278,22 @@ static BOOL lc_backgroundModeOff(void) {
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+/// A reopen of a guest already running behind its icon:
+/// the window stands hidden home and the process never
+/// left. Its entrance picture is the live window itself,
+/// adopted over the ground at cover-in-window -- never
+/// the guest's launch screen, which standing whole over
+/// the 0.92s entrance read as the app reopening from
+/// black (device 2027-01-02, guest pid unchanged across
+/// every round). A cold window (no pid yet, or standing
+/// visible on its way up) keeps the launch picture, as
+/// iOS shows it.
+- (BOOL)lc_reopeningRunningGuest {
+    return self.view.hidden
+        && self.appSceneVC.pid > 0
+        && self.appSceneVC.isAppRunning;
+}
+
 /// The cover picture when no fresh capture can be taken -- a
 /// hidden scene (reopening, cold): the last zoom still, then
 /// a copy of the switcher picture (the standing picture
@@ -1285,6 +1321,10 @@ static BOOL lc_backgroundModeOff(void) {
         self.lastZoomSnapshotView = copy;
         self.lc_lastCoverPictureWasLaunchScreen = NO;
         return copy;
+    }
+    if ([self lc_reopeningRunningGuest]) {
+        self.lc_lastCoverPictureWasLaunchScreen = NO;
+        return nil;
     }
     UIView *launch = [self lc_launchScreenPicture];
     self.lc_lastCoverPictureWasLaunchScreen = launch != nil;
@@ -2531,7 +2571,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // grows on the systemBackground ground and the picture stands on
     // the cover when it lands, where the entrance is still
     // growing and no still has taken its place.
-    if (!liveSwap) {
+    if (!liveSwap && ![self lc_reopeningRunningGuest]) {
         __weak typeof(self) weakEntranceSelf = self;
         self.lc_deferLaunchPictureRender = YES;
         self.lc_launchPictureLateBlock = ^(UIView *picture) {
@@ -2566,6 +2606,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // Settings' is.
     self.lc_deferLaunchPictureRender = NO;
     self.lc_launchPictureLateBlock = nil;
+    LCOpLogF(@"cover.picture", @"kind=%@ reopeningRunning=%@ uuid=%@", liveSwap ? @"liveSwap" : (snapshot ? (self.lc_lastCoverPictureWasLaunchScreen ? @"launch" : @"still") : @"none"), [self lc_reopeningRunningGuest] ? @"yes" : @"no", self.dataUUID);
 
     LCZoomSnapshotViewController *vc = [[LCZoomSnapshotViewController alloc]
         initWithSnapshotView:snapshot
@@ -2724,7 +2765,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             return;
         }
         strongSelf.zoomSnapshotVC = nil;
-        [presented dismissZoomAnimated:NO completion:^{
+        [presented dismissZoomAnimated:NO staying:YES completion:^{
             [strongSelf lc_cleanupZoomGoesHome:NO];
             // The presentation never landed and the window stands
             // plain instead: the watchdog is this open's last
@@ -2834,6 +2875,33 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // that lands it says so too. No clock stands here.
     [self lc_reportCardGateSettledForCover:vc
                                     reason:@"zoom presentation finished"];
+    // Quick bar on, the cover was the entrance vehicle
+    // only: it lands the window onto the stage here, in
+    // the finish's own breath, exactly the state every
+    // dock restore lands in -- no cover standing, the
+    // bar over the stage, yellow flying into it with no
+    // down-swap in front of the flight. Leaving it
+    // standing was the one inconsistent state in this
+    // mode: the bar (added to the key window before the
+    // cover rose) sat under the settled cover invisible
+    // after a red-dot relaunch, and the first yellow
+    // shrink had to down-swap before it could fly, the
+    // flight flashing away under the cover's teardown
+    // while every later shrink flew whole. The swap is
+    // the ordinary staying down-swap (shield where the
+    // stage is out of the window, capsule and strips
+    // returned by cleanup, blur left slept), and its
+    // placeWindow report answers a card gate still
+    // waiting on the dismissal attaching. No landing
+    // scan behind it: the mirror it prewarmed is gone
+    // with the cover, as after a dock restore.
+    if ([MultitaskDockManager shared].isQuickBarEnabled
+            && self.isMaximized && !self.view.hidden
+            && self.zoomSnapshotVC == vc) {
+        LCOpLogF(@"cover.landingSwap", @"quickBar=on uuid=%@", self.dataUUID);
+        [self lc_dismissZoomAnimated:NO goesHome:NO completion:nil];
+        return;
+    }
     // The one landing scan, armed here for every open that
     // did not already arm it at the card gate above.
     if (!self.lc_openSettledDeferredForDismissal) {
@@ -2932,6 +3000,15 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
 
 - (void)lc_resumeLiveAfterZoomCancel {
     self.zoomInteractionInFlight = NO;
+    // A reopen queued behind a leaving this spring-back
+    // took back: the window stands whole already, so the
+    // queue is spent here and whoever waited on it is
+    // told standing, below, by the ordinary doors.
+    BOOL reopenQueued = self.lc_reopenAfterCoverTeardown;
+    self.lc_reopenAfterCoverTeardown = NO;
+    if (reopenQueued) {
+        LCOpLogF(@"icon.open.queueCleared", @"reason=springBack uuid=%@", self.dataUUID);
+    }
     if (!self.zoomSnapshotVC) {
         // No cover stands: the window stays as it stands,
         // and an entrance alpha 0 no cover restored comes
@@ -2980,6 +3057,10 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // anyway takes its minimize back here, video resumed
     // over the live window that never left the glass.
     [self lc_clearGuestMinimizedForStaying];
+    if (reopenQueued) {
+        [self lc_reportOpenStandingOrFailed:
+            @"queued reopen spent by spring-back"];
+    }
 }
 
 /// The smallest foreground hold over a reparent breath
@@ -3272,15 +3353,21 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         self.zoomStageParent = nil;
         return;
     }
-    // The down-swap's reparent breath under the foreground
-    // hold, as adoption's: staying visible (a small
-    // window, a half, picture in picture) the guest never
-    // leaves the glass and is told nothing. Going home
-    // stands hidden by here and takes no hold -- live
-    // mode's minimized word, or still mode's background
-    // hold over an empty parked shell, is the truth and
-    // no foreground write may fight it.
-    BOOL holdStanding = parentIsCover && !self.view.hidden;
+    // The reparent breath under the foreground hold, as
+    // adoption's: staying visible (a small window, a
+    // half, picture in picture) the guest never leaves
+    // the glass and is told nothing. Going home hidden
+    // takes it too in live and off modes, whose scene
+    // stands foreground resident -- the minimized word
+    // is a guest-hook pause, not a scene state, and the
+    // breath out of the cover was the background diff
+    // behind the landing pause and the black reopen.
+    // Only still mode's background hold over an empty
+    // parked shell is a truth no foreground write may
+    // fight, and it alone stands this breath down.
+    BOOL holdStanding = parentIsCover
+        && !self.lc_backgroundHoldStanding
+        && !self.lc_pauseHoldIsBackground;
     BOOL hold = holdStanding ? [self lc_beginSceneForegroundHold] : NO;
     [self lc_detachFromParentViewController];
     self.zoomStageParent = nil;
@@ -3454,7 +3541,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
             // lets a background diff stand into the placement.
             [self lc_writeSceneForeground];
             vc.view.hidden = YES;
-            [vc dismissZoomAnimated:NO completion:nil];
+            [vc dismissZoomAnimated:NO staying:YES completion:nil];
             placeWindow();
             return;
         }
@@ -3485,7 +3572,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // behind it, so the standing hold is reasserted between
         // the two, in this same turn.
         [self lc_writeSceneForeground];
-        [vc dismissZoomAnimated:NO completion:nil];
+        [vc dismissZoomAnimated:NO staying:YES completion:nil];
         [self lc_settleZoomSwapShield:shield host:host deadline:CACurrentMediaTime() + 0.35 completion:placeWindow];
         return;
     }
@@ -3499,7 +3586,7 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // pause in cleanup's staying door.
     self.view.hidden = !(animated && goesHome);
     __weak typeof(self) weakSelf = self;
-    [vc dismissZoomAnimated:animated completion:^{
+    [vc dismissZoomAnimated:animated staying:!goesHome completion:^{
         typeof(self) strongSelf = weakSelf;
         if (strongSelf) [strongSelf lc_cleanupZoomGoesHome:goesHome];
         if (completion) completion();
@@ -3573,6 +3660,9 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // still up; the new cover's own teardown does all of this, once.
     // The caller's completion still runs where it was handed one.
     if (self.zoomSnapshotVC) {
+        // A newer cover already answers any reopen queued
+        // behind the old one.
+        self.lc_reopenAfterCoverTeardown = NO;
         return;
     }
     // The capsule rode over the entrance picture in the
@@ -3581,14 +3671,24 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // returns it here, before the window is placed
     // anywhere the capsule must stand in it.
     [self lc_returnLightsToWindow];
-    // Going home ends the open's hold here, at once: a
-    // foreground hold standing over a window that has left
-    // would fight the true background it now stands in.
+    // Still mode going home ends the open's hold here, at
+    // once: the background hold below is the truth and no
+    // foreground write may fight it. Live and off modes
+    // take the standing hold over the re-staging instead
+    // (below, before the return): their guest stands
+    // resident with its scene foreground -- the minimized
+    // word alone pauses live video, off pauses nothing --
+    // and the reparent out of the cover into a hidden
+    // shell in a host the presentation still holds is
+    // exactly the breath that earned a background diff:
+    // resign, a pause in the sound at the landing, become
+    // active again, a black first frame on the reopen.
+    // The dock road never reparents and never pauses.
     // Staying, the down-swap's own hold (taken before this
     // cleanup, a newer generation) owns the scene, and the
     // open generation is already superseded -- releasing
     // it would be a no-op, so it is simply dropped.
-    if (goesHome) {
+    if (goesHome && !lc_wantsLivePictureMode()) {
         [self lc_releaseOpenForegroundHoldAfterDelay:0];
     } else {
         self.lc_openHoldGeneration = 0;
@@ -3628,6 +3728,18 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // empty shell alone, the scene parked out under the
         // background hold until a reopen unparks it.
         self.view.hidden = YES;
+    }
+    if (goesHome && lc_wantsLivePictureMode()) {
+        // Over the re-staging and half a second past it,
+        // the open's own shape: the hosting controller's
+        // answering diff, whenever in that beat it lands,
+        // is forced back inside its own update. Released
+        // by generation, so a reopen inside the beat --
+        // its own take superseding this one -- is never
+        // lifted by this timer.
+        NSUInteger homeHold = [self lc_takeStandingForegroundHold];
+        [self lc_releaseStandingForegroundHold:homeHold afterDelay:0.5];
+        LCOpLogF(@"scene.hold.homeForeground", @"mode=%@ uuid=%@", lc_backgroundModeOff() ? @"off" : @"live", self.dataUUID);
     }
     // Back on the stage first: everything below (hidden, sent to back, the
     // caller's small window or half) is stage placement, and the snapshot
@@ -3677,12 +3789,11 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     // The host back above the desktop, as on every open: the presentation
     // that covered it is gone.
     [[MultitaskDockManager shared] ensureWindowHostingViewOnStage];
-    // No last-word write after staging: going home, live
-    // mode's guest stands minimized and running, true
-    // background, and any diff the re-staging provoked is
-    // the system's own; still mode's stands under the
-    // background hold over an empty shell, which answers
-    // any such diff inside its own update.
+    // No last-word write after staging: live and off
+    // stand under the home foreground hold taken above,
+    // still mode under the background hold over an empty
+    // shell; either answers a re-staging diff inside its
+    // own update.
     if (goesHome) {
         // The landing frame's bookkeeping -- divider
         // scan, status-bar fix and the visibility
@@ -3708,6 +3819,34 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     }
     // No tap-outside scrim to re-sync here: the nc dock never raises one
     // (the window's own scrim is dropped with the window above).
+    if (goesHome && self.lc_reopenAfterCoverTeardown) {
+        // The icon ask that landed inside the shrink,
+        // run now the teardown has landed -- next
+        // runloop, so this cleanup's own tail (the
+        // bookkeeping queued above) is not re-entered
+        // mid-breath. A guest that died under the shrink
+        // is not reopened from a stale ask; whoever
+        // waited is told so.
+        self.lc_reopenAfterCoverTeardown = NO;
+        CGRect reopenRect = self.lc_reopenRect;
+        BOOL reopenUnanimated = self.lc_reopenUnanimated;
+        BOOL reopenFromCard = self.lc_reopenFromCard;
+        __weak typeof(self) weakReopenSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            typeof(self) strongSelf = weakReopenSelf;
+            if (!strongSelf) return;
+            if (strongSelf.lc_isDead) {
+                LCOpLogF(@"icon.open.queueDropped", @"reason=dead uuid=%@", strongSelf.dataUUID);
+                [strongSelf lc_reportOpenSettled:NO
+                                         reason:@"queued reopen, guest dead"];
+                return;
+            }
+            LCOpLogF(@"icon.open.queueRun", @"uuid=%@", strongSelf.dataUUID);
+            strongSelf.lc_nextZoomOpenUnanimated = reopenUnanimated;
+            strongSelf.lc_nextZoomOpenFromCard = reopenFromCard;
+            [strongSelf lc_openFullScreenWithZoomFromRect:reopenRect];
+        });
+    }
 }
 
 /// A window that has just become full screen by some path other than opening —
@@ -3721,7 +3860,8 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
         // rises over a landed window, so nothing covers
         // the bar and no edge dismissal stands over it.
         // The first desktop open still zooms (its own
-        // door); every return after is the bar's.
+        // door) and lands its cover onto the stage at
+        // the finish; every return after is the bar's.
         return;
     }
     // Full screen again by a door that earns no fresh guest

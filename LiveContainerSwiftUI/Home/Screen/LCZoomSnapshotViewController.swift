@@ -421,6 +421,17 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// where it stands): a card gate's settled report
     /// waits on this, not on a scan having run.
     @objc var dismissalAttached: Bool { mirror.isDismissalAttached }
+    /// This cover is already decided home and only its
+    /// shrink/teardown remains: a hand commit standing,
+    /// or an animated code dismissal (the only animated
+    /// dismissal is a going-home one; every staying
+    /// down-swap is unanimated). An open asked in this
+    /// window must queue behind the teardown, not read
+    /// the standing cover as the app already open.
+    @objc var dismissalCommittedHome: Bool {
+        interactionCommittedToClose
+            || (isDismissing && dismissalWasAnimated)
+    }
     /// Said at the attach itself, for a settled report
     /// deferred until the dismissal stood.
     @objc var onDismissalAttached: (() -> Void)?
@@ -1039,7 +1050,7 @@ final class LCZoomSnapshotViewController: UIViewController {
             // landed first, by a path that left the cover item
             // standing): the cover itself comes down, or the cards
             // would be handed a desktop with a picture over it.
-            dismissZoom(animated: false, completion: live)
+            dismissZoom(animated: false, staying: false, completion: live)
             return
         }
         decorated.lc_closeFullScreenWithZoom(animated: false, completion: live)
@@ -1906,8 +1917,9 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// picture back into the real icon. Dismissal by code reports through
     /// `completion` alone, run by the cover's onDismiss; `onDismissed` is
     /// the user's hand, and firing both ran the window's teardown twice.
-    @objc(dismissZoomAnimated:completion:)
-    func dismissZoom(animated: Bool, completion: (() -> Void)?) {
+    @objc(dismissZoomAnimated:staying:completion:)
+    func dismissZoom(animated: Bool, staying: Bool,
+                     completion: (() -> Void)?) {
         guard !isDismissing else {
             completion?()
             return
@@ -1917,8 +1929,16 @@ final class LCZoomSnapshotViewController: UIViewController {
         restoreEdgeStrips()
         // The root shows round the shrinking picture again:
         // a desktop blur slept under this cover stands back
-        // up before the shrink's first frame.
-        HomeWallpaperLayer.warmDesktopBlur()
+        // up before the shrink's first frame. A staying
+        // down-swap reveals no desktop -- the window stands
+        // full screen on the stage in the same breath -- so
+        // the blur stays slept hidden and the cover-state
+        // change fades it out unseen, instead of waking it
+        // over the standing window for a fade nobody asked
+        // for (the quick-bar landing swap included).
+        if !staying {
+            HomeWallpaperLayer.warmDesktopBlur()
+        }
         interactionUnsettled = false
         interactionArmed = false
         interactionCommittedToClose = false

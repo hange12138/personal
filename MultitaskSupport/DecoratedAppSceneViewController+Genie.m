@@ -248,10 +248,22 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
             // the window into its bar icon, the trip the
             // bar tap reverses. Zoom-closing here while
             // the bar tap grows back was the two-roads
-            // conflict whole.
+            // conflict whole. A settled cover no longer
+            // stands in this mode at all -- the entrance
+            // lands it onto the stage at its finish
+            // (lc_finishZoomPresentation) -- so this door
+            // is only a cover caught mid-entrance or left
+            // by a quick-bar toggle; the flight starts
+            // from the down-swap's completion directly.
+            // Build #31 waited here for the stage to
+            // re-enter a window: the stage never left
+            // one (the transition container holds it),
+            // the wait answered in the same millisecond,
+            // and the flight still flashed away -- the
+            // wait is deleted whole, not layered over.
             __weak typeof(self) weakSelf = self;
             [self lc_dismissZoomAnimated:NO goesHome:NO completion:^{
-                [weakSelf lc_minimizeWindowWhenOnStage:0];
+                [weakSelf lc_minimizeWindowNow];
             }];
             return;
         }
@@ -259,36 +271,6 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         return;
     }
     [self lc_minimizeWindowNow];
-}
-
-/// The quick-bar minimize's flight, started only once
-/// the stage stands in a window again. The first open
-/// carries the zoom cover: dismissing it unanimated
-/// takes the stage out of the window with the cover,
-/// and the down-swap's shield wait gives up at its
-/// deadline if SwiftUI has not removed the cover by
-/// then -- the completion then flew the live window
-/// while its host stood in no window, the animation
-/// ran unseen under the cover, and the window simply
-/// hid: first shrink into the bar had no animation,
-/// every later one (no cover standing) did. Waiting
-/// for the stage's return, bounded, puts the flight
-/// on the glass. Later shrinks find the stage already
-/// in the window and fly in the same breath, exactly
-/// as before. A window reopened or already flying
-/// meanwhile is left whole.
-- (void)lc_minimizeWindowWhenOnStage:(NSUInteger)attempt {
-    if (self.view.hidden || self.isMinimizing) return;
-    if (self.view.window || attempt >= 60) {
-        if (attempt > 0) {
-        }
-        [self lc_minimizeWindowNow];
-        return;
-    }
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [weakSelf lc_minimizeWindowWhenOnStage:attempt + 1];
-    });
 }
 
 - (void)lc_minimizeWindowNow {
@@ -461,7 +443,7 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         // into the Dock: it shrinks as it sets off, follows
         // into the icon, and fades there -- the trip
         // lc_growLiveWindowFromRect: reverses.
-        LCOpLogF(@"dock.flyIn.start", @"maximized=%@ uuid=%@", self.isMaximized ? @"yes" : @"no", self.dataUUID);
+        LCOpLogF(@"dock.flyIn.start", @"maximized=%@ icon=%@ inWindow=%@ hidden=%@ alpha=%.2f uuid=%@", self.isMaximized ? @"yes" : @"no", NSStringFromCGRect(icon), self.view.window ? @"yes" : @"no", self.view.hidden ? @"yes" : @"no", self.view.alpha, self.dataUUID);
         CGFloat scale = [self scaleIntoRect:icon];
         [UIView animateWithDuration:LCDockAnimationDuration delay:0
                             options:UIViewAnimationOptionCurveEaseInOut

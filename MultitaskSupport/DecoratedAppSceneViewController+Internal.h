@@ -617,6 +617,15 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// A full-screen window waits one runloop for its icon rect (LCUtils sets it on
 /// the window it just got back) before it starts its entrance.
 @property(nonatomic) BOOL pendingZoomOpen;
+/// An open asked while this window's cover was already
+/// committed home and still shrinking (icon tap inside
+/// the ~1.1s dismissal): the ask is kept, not swallowed
+/// by the already-up cover, and cleanup's landing runs
+/// it. The rect and the next-open flags ride with it.
+@property(nonatomic) BOOL lc_reopenAfterCoverTeardown;
+@property(nonatomic) CGRect lc_reopenRect;
+@property(nonatomic) BOOL lc_reopenUnanimated;
+@property(nonatomic) BOOL lc_reopenFromCard;
 /// The two edge sensors inside this container, above the guest scene, for
 /// exactly as long as the zoom presentation lives.
 @property(nonatomic) NSArray<UIView *> *zoomEdgeStrips;
@@ -847,7 +856,6 @@ extern __weak DecoratedAppSceneViewController *LCZoomPresentedWindow;
 /// time beside the capture that made the clone.
 - (UIView * _Nullable)lc_standingPictureCopy;
 - (void)lc_minimizeWindowNow;
-- (void)lc_minimizeWindowWhenOnStage:(NSUInteger)attempt;
 - (void)showSplitPickerForOtherHalf;
 - (void)dismissSplitPicker;
 - (NSArray<UIMenuElement *> *)windowMenuElements;

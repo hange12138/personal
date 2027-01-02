@@ -571,6 +571,7 @@ NSUInteger LCSceneHoldDeactivated(FBScene *scene) {
     }
     LCScenePushSettings(scene, YES, YES, deactivation);
     LCSceneScheduleHoldWatchdog(scene, generation);
+    LCOpLogF(@"scene.hold.deactivated", @"gen=%lu reasons=%lu", (unsigned long)generation, (unsigned long)deactivation);
     return generation;
 }
 
@@ -705,6 +706,7 @@ void LCSceneHoldBackground(FBScene *scene) {
         generation = state.generation;
     }
     LCScenePushSettings(scene, NO, hasDeactivation, deactivation);
+    LCOpLogF(@"scene.hold.background", @"gen=%lu reasons=%lu", (unsigned long)generation, (unsigned long)deactivation);
     LCSceneRegisterBackgroundHeld(scene);
     LCSceneScheduleHoldWatchdog(scene, generation);
 }
@@ -720,6 +722,7 @@ BOOL LCSceneReleaseForegroundHold(FBScene *scene, NSUInteger generation) {
         if(!state.holdActive || !state.holdForeground || state.generation != generation) return NO;
         state.holdActive = NO;
     }
+    LCOpLogF(@"scene.hold.release", @"gen=%lu", (unsigned long)generation);
     return YES;
 }
 
@@ -740,6 +743,7 @@ BOOL LCSceneClearHold(FBScene *scene) {
         owesActivation = state.suppressedActivation;
         state.suppressedActivation = NO;
     }
+    LCOpLogF(@"scene.hold.clearBackground", @"owesActivation=%@", owesActivation ? @"yes" : @"no");
     // The activation a background or deactivated hold
     // swallowed, repaid now that nothing stands over the
     // scene — through the hooked selector on purpose: with no

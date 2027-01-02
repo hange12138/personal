@@ -1028,6 +1028,7 @@ private final class DockRotationProbeViewController: UIViewController {
             }
 
             self.updateDockFrame(animated: false)
+            LCOpLog("dock.show", "z=\(keyWindow.subviews.firstIndex(of: hostingController.view) ?? -1)/\(keyWindow.subviews.count) presented=\(keyWindow.rootViewController?.presentedViewController != nil)")
 
             self.setupEdgeGestureRecognizers()
 
@@ -1069,6 +1070,7 @@ private final class DockRotationProbeViewController: UIViewController {
                 hostingController.view.frame.origin = CGPoint(x: targetX, y: targetY)
             } completion: { _ in
                 self.isVisible = false
+                LCOpLog("dock.hide", "inHierarchy=\(hostingController.view.superview != nil)")
                 hostingController.view.transform = .identity
                 self.removeEdgeGestureRecognizers()
                 // Switched back on while this was still fading (the
@@ -1100,6 +1102,7 @@ private final class DockRotationProbeViewController: UIViewController {
             // Said out loud: a grown card's handoff now fails on
             // this return alone, with no deadline retry behind
             // it, so the log must name why the open refused.
+            LCOpLog("icon.open.refused", "reason=noScene uuid=\(uuid)")
             return false
         }
 
@@ -1110,8 +1113,10 @@ private final class DockRotationProbeViewController: UIViewController {
         guard let window = windowScene.windows.first,
               let targetView = findMultitaskView(in: window, withUUID: uuid)
         else {
+            LCOpLog("icon.open.refused", "reason=noWindow uuid=\(uuid)")
             return false
         }
+        LCOpLog("icon.open.attempt", "hidden=\(targetView.isHidden) fromDock=\(fromDock) uuid=\(uuid)")
                 // The window may already be frontmost inside its host while
                 // the host itself has been buried under the desktop by a
                 // re-render; bring the host back above the desktop too.
