@@ -117,18 +117,29 @@ extension HomeNativeZoomMirror {
         // bystander this gate existed for still cannot be copied.
         let looseTiers: ClosedRange<Int> =
             (strips.isEmpty || presentationHasSettled) ? 0...1 : 0...0
-        // The exact passes keep the same gate, for the
-        // same reason the loose ones do: an exact name is
-        // not proof of ownership -- the previous
-        // presentation's dismissal has the exact name too,
-        // and before this cover's own stands, a wide scan
-        // can only meet that one or a bystander. In the
-        // ancestor chain the exact question runs from the
-        // first ask, entrance included; wide, it waits
-        // for settled, when this cover's own dismissal is
-        // in the window to be found. Settings, with no
-        // settled report, keeps the wide exact scan from
-        // the start, as accepted.
+        // The exact passes walk the whole window from the
+        // first ask, entrance included -- the #267 shape.
+        // Narrowing them to the ancestor chain until
+        // settled (with the loose passes) left a maximized
+        // cover's opening uninterruptible: mid-entrance
+        // this cover's dismissal does not yet stand in
+        // that chain (the container the system hangs it
+        // on joins the presented view's ancestry only as
+        // the transition stands up), so every scan before
+        // the finish -- install, touch-down alike -- found
+        // nothing, the driver tracked the finger with no
+        // targets to drive, and the edge answered only
+        // once the finish's settled scan ran wide. An
+        // exact name is not proof of ownership, but
+        // ownership is the refusing check below, not the
+        // tier: spent or claimed by identity, another
+        // window, another branch are all skipped inside
+        // the scan wherever they stand, so the wide exact
+        // walk can only land on a dismissal nobody owns
+        // on this cover's own branch. The loose passes
+        // keep their ancestor-only entrance gate above:
+        // a loose name wide is still a bystander.
+        let exactTiers: ClosedRange<Int> = 0...1
         // Refused candidates are skipped inside the scan,
         // never returned to be refused whole: the stale
         // dismissal stands earlier in the chain than this
@@ -143,9 +154,33 @@ extension HomeNativeZoomMirror {
         // and the search goes on to this presentation's
         // own.
         let presentedView = presentedController?.viewIfLoaded
+        // A guest entrance's dismissal stands unready
+        // until the presentation lands -- disabled by
+        // the system's own transition gate, or already
+        // driving the entrance transform -- neither a
+        // sign of another presentation's leavings.
+        // Refusing it for that (the settled shape, where
+        // disabled or driving does mean not ours to
+        // join) is the other half of the dead opening
+        // above: the scan met this cover's own dismissal
+        // at install and at touch-down and skipped it
+        // both times, and only the finish -- system
+        // readying it, settled scan behind it -- ever
+        // joined its targets. Copying the targets needs
+        // no ready source: the driver invokes the
+        // interaction directly, exactly as #267 did
+        // before this refusal existed, and the identity
+        // and branch checks below still refuse every
+        // dismissal that is not this cover's own, a
+        // stale driving one included. Settled, the
+        // refusal stands whole: copying a dismissal
+        // already driving a swipe anchors on progress
+        // no began of ours named.
+        let entranceMayCopyUnready = !strips.isEmpty
+            && entranceInProgress && !presentationHasSettled
         return SystemZoomDismissal.locate(
             tier: recognizerTierProvider(in: window),
-            exactTiers: looseTiers, looseTiers: looseTiers,
+            exactTiers: exactTiers, looseTiers: looseTiers,
             refusing: { source in
                 // Driving or disabled candidates are skipped
                 // inside the scan, like spent ones: returning
@@ -153,7 +188,10 @@ extension HomeNativeZoomMirror {
                 // never reached this presentation's own
                 // dismissal standing behind it, and a card
                 // gate waiting on that attach waited for good.
-                if source.state != .possible || !source.isEnabled {
+                // Unready alone is excused only for the
+                // entrance case named above.
+                if !entranceMayCopyUnready,
+                   source.state != .possible || !source.isEnabled {
                     return true
                 }
                 if Self.isSpentOrClaimed(

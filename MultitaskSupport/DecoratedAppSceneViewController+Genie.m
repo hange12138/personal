@@ -748,6 +748,16 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         ? [self lc_crossPageGenieRectInHost:hostView] : CGRectNull;
     BOOL crossPage = !CGRectIsNull(crossPageRect);
     if (crossPage) icon = crossPageRect;
+    LCNavLogF(@"[LCTime] dockRestore entry hidden=%@ alpha=%.2f maximized=%@ stashed=%@ quickBar=%@ icon=%@ reduceMotion=%@ uuid=%@",
+              self.view.hidden ? @"yes" : @"no", self.view.alpha,
+              self.isMaximized ? @"yes" : @"no",
+              self.isStashed ? @"yes" : @"no",
+              [MultitaskDockManager shared].isQuickBarEnabled ? @"on" : @"off",
+              CGRectIsNull(icon) ? @"null"
+                  : [NSString stringWithFormat:@"%.0f,%.0f %.0fx%.0f",
+                        icon.origin.x, icon.origin.y,
+                        icon.size.width, icon.size.height],
+              reduceMotion ? @"yes" : @"no", self.dataUUID);
     UIViewAnimationOptions options = UIViewAnimationOptionAllowUserInteraction;
     if (CGRectIsNull(icon) || reduceMotion) {
         // With nowhere showing to come from, or with Reduce Motion on, it
@@ -892,26 +902,41 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
     // before the flight, never animated after it.
     [self lc_releaseLightsAfterFlightAnimated:NO];
     self.view.hidden = NO;
-    // One keyframe animation owns the whole trip --
-    // centre and transform over its full length, alpha
-    // over its first share -- where three parallel
-    // animations used to write the same view on three
-    // clocks and the shortest of them reported the
-    // landing a third of the way in. The completion
-    // below is the landing itself.
+    // The official zContainer trip, as its restoreFromDock
+    // runs it: three parallel animations, centre and
+    // transform over the whole length, alpha over its
+    // first share, and none of them BeginFromCurrentState.
+    // That option was the lost animation, maximized and
+    // small alike: it takes the trip's start from the
+    // presentation layer, and a hidden window's
+    // presentation still stands where the window last
+    // showed -- centre at its standing place, identity
+    // transform, alpha 1 -- because the icon centre, the
+    // small scale and alpha 0 written just above are
+    // model values in a transaction nothing has committed
+    // yet. Start read as the standing window and end as
+    // the standing window, the keyframe trip this replaces
+    // played in full and moved nothing; the window simply
+    // appeared. Without the option each animation starts
+    // from the model values standing when its block runs
+    // -- the icon, the scale, alpha 0 -- which is the
+    // whole point of writing them first. The centre
+    // animation runs the trip's full length, so its
+    // completion is the landing itself, where the alpha
+    // animation's would report a third of the way in.
+    LCNavLogF(@"[LCTime] dockGrow start center=%.0f,%.0f->%.0f,%.0f scale=%.3f maximized=%@ uuid=%@",
+              CGRectGetMidX(icon), CGRectGetMidY(icon),
+              center.x, center.y, scale,
+              self.isMaximized ? @"yes" : @"no", self.dataUUID);
     __weak typeof(self) weakSelf = self;
-    [UIView animateKeyframesWithDuration:LCDockAnimationDuration delay:0
-                                 options:UIViewKeyframeAnimationOptionAllowUserInteraction
-                                        | UIViewKeyframeAnimationOptionBeginFromCurrentState
-                              animations:^{
-        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:1 animations:^{
-            self.view.center = center;
-            self.view.transform = CGAffineTransformIdentity;
-        }];
-        [UIView addKeyframeWithRelativeStartTime:0 relativeDuration:LCDockFadeShare animations:^{
-            self.view.alpha = 1;
-        }];
+    [UIView animateWithDuration:LCDockAnimationDuration delay:0
+                        options:UIViewAnimationOptionAllowUserInteraction
+                               | UIViewAnimationOptionCurveEaseInOut
+                     animations:^{
+        self.view.center = center;
     } completion:^(BOOL finished) {
+        LCNavLogF(@"[LCTime] dockGrow landed finished=%@ uuid=%@",
+                  finished ? @"yes" : @"no", weakSelf.dataUUID);
         // Grown out of its icon: the landing a plain open
         // settles by, reported like the fade above -- and
         // only where it landed, for the same reason. Cut
@@ -927,6 +952,18 @@ static UIView *lc_standingFlyer(DecoratedAppSceneViewController *window) {
         [weakSelf lc_syncZoomPresentationForFullScreen];
         [weakSelf lc_reportOpenStandingOrFailed:@"plain restore grow landed"];
     }];
+    [UIView animateWithDuration:LCDockAnimationDuration delay:0
+                        options:UIViewAnimationOptionAllowUserInteraction
+                               | UIViewAnimationOptionCurveEaseIn
+                     animations:^{
+        self.view.transform = CGAffineTransformIdentity;
+    } completion:nil];
+    [UIView animateWithDuration:LCDockAnimationDuration * LCDockFadeShare delay:0
+                        options:UIViewAnimationOptionAllowUserInteraction
+                               | UIViewAnimationOptionCurveEaseOut
+                     animations:^{
+        self.view.alpha = 1;
+    } completion:nil];
 }
 
 /// This window's icon on the Home Screen, in the host's coordinates, or

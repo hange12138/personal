@@ -2975,7 +2975,21 @@ static BOOL lc_sceneCanBePictured(UIView *scene) {
     }
     [self.zoomSnapshotVC setEdgeSensorTintVisible:NO];
     [self lc_hideSiblingsForZoom];
-    self.lightsView.hidden = YES;
+    // The lights are not hidden here: they stand inside
+    // this window inside the cover, so the system's
+    // scaling carries them with the picture whole --
+    // hiding them at intent was the lights vanishing
+    // the moment a swipe started and reappearing at
+    // the spring-back's restore. Their standing state
+    // is whatever the entrance left: not yet shown
+    // mid-entrance (the finish shows them once, and a
+    // finish deferred under this finger still shows
+    // them exactly once, after it), shown whole after
+    // it, landscape-suppressed where that rule stands.
+    // Nothing here touches their interaction either:
+    // an entrance edge touch is claimed by place on
+    // the window, lights under the finger or not, and
+    // a settled strip touch never routes through them.
     self.topStripView.hidden = YES;
     self.tapOutsideScrim.hidden = YES;
 }

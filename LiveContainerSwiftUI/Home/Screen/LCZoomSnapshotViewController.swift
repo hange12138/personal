@@ -1056,13 +1056,20 @@ final class LCZoomSnapshotViewController: UIViewController {
     /// the working path when they do not (safe-area sizing of the
     /// representable, a hosting view the system has re-framed).
     private func installMirror(in window: UIWindow, from label: String) {
-        // Entrance asks dedupe on the window: the probe
-        // installs first in the ordinary open, and the
-        // willAppear/didAppear asks behind it found the
-        // same window and scanned again. After the
-        // entrance lands an ask is a sheet returning over
-        // this cover, and that scan is wanted.
-        if !didPresent, mirrorInstalledWindow === window { return }
+        // No entrance dedupe on the window: the probe's
+        // ask is the earliest there is -- cover just in a
+        // window, dismissal perhaps not installed yet,
+        // presented chain perhaps not yet standing in the
+        // transition container -- and deduping the
+        // willAppear ask behind it on the same window
+        // left that one early scan as the entrance's
+        // only ask, so a dismissal the system installed
+        // a beat later was met by no scan until the
+        // finish or a finger. #267 asked at every door;
+        // `install` itself answers a standing attach
+        // without rescanning, so the re-ask costs a scan
+        // only while nothing has attached yet, which is
+        // exactly when it is wanted.
         mirrorInstalledWindow = window
         let presented = coverAncestor
         mirror.install(in: window, presentedController: presented)
@@ -1660,7 +1667,19 @@ final class LCZoomSnapshotViewController: UIViewController {
         // depth, and no deadline here may close it. The code
         // close below is only for a gesture the system
         // provably never took in either read.
-        if systemTookGesture || readSystemDismissal(requireDismissing: false) {
+        // A gesture that began during the entrance reads
+        // the dismissal strictly: the coordinator standing
+        // then is the entrance's own, and answering it as
+        // "the system took it" swallowed the release
+        // whole -- no follow (no targets had joined), no
+        // fallback close either, the swipe simply did
+        // nothing until the finish. Dismissing in so many
+        // words is the only proof a mid-entrance swipe
+        // was taken; without it the fallback below owns
+        // the release, as it does for any gesture the
+        // system provably never took.
+        if systemTookGesture
+            || readSystemDismissal(requireDismissing: gestureBeganDuringEntrance) {
             // The system took it and already gave it back: a
             // spring-back whose appearance landed before this
             // ended (the picture back under a finger still
@@ -1753,6 +1772,18 @@ final class LCZoomSnapshotViewController: UIViewController {
         guard settledReportPending || gestureBeganDuringEntrance else { return }
         settledReportPending = false
         gestureBeganDuringEntrance = false
+        // Only an entrance that actually landed owes the
+        // settled report here. A swipe that interrupted
+        // the opening and sprang back while it was still
+        // growing reported settled from this flush --
+        // entrance flag cleared, window-edge door shut,
+        // strips (still riding the scaling cover) the
+        // only door -- and the rest of that entrance
+        // answered no edge at all. The landing's own
+        // report (`notePresentationSettled`, once-guarded
+        // in `reportMirrorSettledOnce`) says it when the
+        // entrance really lands.
+        guard didPresent else { return }
         reportMirrorSettledOnce()
     }
 

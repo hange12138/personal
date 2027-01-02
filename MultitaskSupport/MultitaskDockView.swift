@@ -1209,6 +1209,20 @@ private final class DockRotationProbeViewController: UIViewController {
                 // up in one frame -- the lost dock animation.
                 let dockRestore = fromDock && isQuickBarEnabled
                     && (targetView.isHidden || targetView.alpha < 0.1)
+                if fromDock {
+                    LCNavLog("[LCTime] dockTap bring hidden=%@ alpha=%.2f maximized=%@ quickBar=%@ dockRestore=%@ source=%@ uuid=%@",
+                             targetView.isHidden ? "yes" : "no",
+                             Double(targetView.alpha),
+                             decorated?.isMaximized == true ? "yes" : "no",
+                             isQuickBarEnabled ? "on" : "off",
+                             dockRestore ? "yes" : "no",
+                             sourceRect.map {
+                                 String(format: "%.0f,%.0f %.0fx%.0f",
+                                        $0.origin.x, $0.origin.y,
+                                        $0.size.width, $0.size.height)
+                             } ?? "nil",
+                             uuid)
+                }
                 if #available(iOS 18.0, *),
                    let decoratedVC = decorated,
                    decoratedVC.isMaximized, !inPiP, !dockRestore {
@@ -1265,10 +1279,17 @@ private final class DockRotationProbeViewController: UIViewController {
         // as hidden here hid it mid-trip and restarted
         // the restore, flashing the desktop through.
         if decoratedVC?.lc_genieRestoring == true {
+            LCNavLog("[LCTime] dockAppear branch=genieRestoring uuid=%@",
+                     decoratedVC?.dataUUID ?? "?")
             bringViewToFront(view, in: window)
             return
         }
         let isHidden = view.isHidden || view.alpha < 0.1
+        LCNavLog("[LCTime] dockAppear branch=%@ hidden=%@ alpha=%.2f maximized=%@ uuid=%@",
+                 isHidden ? "restore" : "bounce",
+                 view.isHidden ? "yes" : "no", Double(view.alpha),
+                 decoratedVC?.isMaximized == true ? "yes" : "no",
+                 decoratedVC?.dataUUID ?? "?")
         let isMaximized = decoratedVC?.isMaximized ?? false
 
         // when a fullscreen multitask app is brought to front, optionally hide other windows

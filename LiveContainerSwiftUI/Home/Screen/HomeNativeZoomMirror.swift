@@ -966,7 +966,18 @@ final class HomeNativeZoomMirror {
         // whole; the existing retry signals (settled, the
         // transition's completion, touch-down, the deferred
         // touch's end) ask again when it stands possible.
-        guard source.state == .possible, source.isEnabled else {
+        // The one excuse is the guest entrance, said the
+        // same way the scan says it (`findPinchDismiss`):
+        // there the system itself holds this cover's own
+        // dismissal unready -- disabled, or driving the
+        // entrance -- until the presentation lands, and
+        // the driver feeding its targets directly is how
+        // the opening is swiped back mid-animation --
+        // refusing it left the edge dead until the finish.
+        let entranceMayCopyUnready = !strips.isEmpty
+            && entranceInProgress && !presentationHasSettled
+        guard entranceMayCopyUnready
+                || (source.state == .possible && source.isEnabled) else {
             attemptDeferredUntilTouchEnds = true
             if !didLogRefusedStalePinch {
                 didLogRefusedStalePinch = true
@@ -1093,6 +1104,16 @@ final class HomeNativeZoomMirror {
         installedWindow = window
         isInstalledFlag = true
         attemptDeferredUntilTouchEnds = false
+        // The entrance attach, said in so many words: a
+        // device log separates "targets joined during the
+        // opening, edge live from the first frame" from
+        // the dead opening, where this line only ever
+        // landed behind the finish's settled scan.
+        if entranceInProgress {
+            LCNavLog("[LCNav] pinch dismissal attached during entrance: enabled=%@ state=%d label=%@",
+                     source.isEnabled ? "yes" : "no",
+                     source.state.rawValue, diagnosticLabel)
+        }
         onDismissalAttached?()
         if strips.isEmpty { Self.active = self }
 

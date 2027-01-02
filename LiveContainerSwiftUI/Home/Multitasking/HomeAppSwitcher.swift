@@ -847,6 +847,20 @@ enum HomeAppSwitcher {
     /// itself, while nothing on the glass has moved; the cards
     /// rising on the release add no second tap.
     static func pauseArmedHaptic() {
+        // Background mode off: no cards rise from this pause
+        // (present refuses whole), so none of its answers
+        // stand -- not the tap, and not the two preparations
+        // below that exist only for the cards' entrance, the
+        // prewarmed window they would stand in and the status
+        // bar fading ahead of them. Left standing, the bar
+        // would fade out over a desktop or app that stays put
+        // and fade back at the release's cancel. The callers'
+        // arming is untouched: the release still asks present
+        // and is refused as before.
+        guard HomeAppSwitcherCard.backgroundEnabled else {
+            LCNavLog("[LCNav] switcher pause haptic skipped: background mode off")
+            return
+        }
         // Already warmed at the swipe's began where the
         // touch may raise cards; asked again here for the
         // pause that re-armed after a disarm took that
@@ -874,6 +888,14 @@ enum HomeAppSwitcher {
     /// same light taps, a beat apart — heard in the hand as "there
     /// is nothing behind this", and the desktop stays.
     static func nothingBehindHaptic() {
+        // Background mode off: no two taps for a card stack
+        // the mode has switched off whole. The blur flash
+        // beside this call is the caller's own ask
+        // (DesktopEdge), not this function's; untouched.
+        guard HomeAppSwitcherCard.backgroundEnabled else {
+            LCNavLog("[LCNav] switcher nothing-behind haptic skipped: background mode off")
+            return
+        }
         let generator = UIImpactFeedbackGenerator(style: .light)
         generator.prepare()
         generator.impactOccurred(intensity: 0.4)

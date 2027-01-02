@@ -1152,8 +1152,9 @@ final class EdgePinchDismissDriver: UIPinchGestureRecognizer {
         // off (the standing state) this line and the
         // began line below still paid a format and a
         // dispatch on every edge swipe's first frames.
-        logAsync("[LCNav] driver touchesBegan edge=%@ guest=%@ x=%.0f pinchTargets=%@ index=%@ hit=%@",
+        logAsync("[LCNav] driver touchesBegan edge=%@ guest=%@ entrance=%@ x=%.0f pinchTargets=%@ index=%@ hit=%@",
               startEdge?.name ?? "none", claimsOnlyStrips ? "yes" : "no",
+              acceptsWindowEdges ? "yes" : "no",
               point.x, pinchTargetsInstalled ? "installed" : "MISSING",
               startOverSectionIndex ? "yes" : "no",
               touch.view.map { NSStringFromClass(type(of: $0)) } ?? "none")
